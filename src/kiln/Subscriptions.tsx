@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useId, useState } from "react"
+import { asset } from "./asset"
 import { Bag } from "./Bag"
 import { KilnPattern, KilnWordmark } from "./Brand"
 import { Field } from "./Checkout"
@@ -326,7 +327,7 @@ const GIFT_OPTIONS: { id: GiftKind; title: string; line: string }[] = [
 const CARD_AMOUNTS = [25, 50, 75, 100]
 const GIFT_MONTHLY = round2(HOUSE_PRICE * SUB_DISCOUNT)
 const BOX_PRICE = 54
-const BOX_PHOTO = "/kiln/gifts/caja-temporada.jpg"
+const BOX_PHOTO = asset("kiln/gifts/caja-temporada.jpg")
 
 /* Tarjeta en negro con el wordmark y el patrón de marca */
 function GiftCardPreview({ title, amount, to, message }: { title: string; amount: string; to: string; message: string }) {
