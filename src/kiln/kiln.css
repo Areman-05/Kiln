@@ -2981,7 +2981,6 @@ html,body{margin:0;padding:0;background:#050505}
    Dos voces: Jost (estructura) y Newsreader (contar). "kiln" en minúsculas.
    Patrón de líneas horizontales. Cero cajas; un único botón con forma.
    ========================================================================== */
-html,body{margin:0;padding:0;background:#050505}
 :root{--soft:#7a7a7a;--hair:rgba(255,255,255,.12)}
 .kiln-shell strong,.kiln-shell b{font-weight:500}
 
@@ -3183,7 +3182,6 @@ html,body{margin:0;padding:0;background:#050505}
 /* ==========================================================================
    Rebranding · parte 2: Origen, Objetos, menú, footer y ficha
    ========================================================================== */
-html,body{margin:0;padding:0;background:#050505}
 
 .k-view-title{margin:0;color:#fff;font:300 clamp(2.75rem,6vw,5.5rem)/1 var(--font-geo);letter-spacing:-.02em}
 .kiln-shell .k-prose.k-lede{max-width:46rem;font-size:clamp(1.35rem,2vw,1.85rem);line-height:1.35}
@@ -3575,3 +3573,162 @@ html,body{margin:0;padding:0;background:#050505}
 .k-account-tabs{padding-bottom:0;border-bottom:0}
 .k-order-row{grid-template-columns:minmax(11rem,1.3fr) minmax(7rem,1fr) 6rem 7rem 15.5rem}
 @media(max-width:900px){.k-order-row{grid-template-columns:minmax(0,1fr) auto}}
+
+/* ==========================================================================
+   Cerrar el círculo: existencias, test de la home y Mis cafés
+   ========================================================================== */
+.k-visually-hidden{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.k-saved-label{display:inline-block;padding:.2rem 0;color:var(--soft);font:400 13px/1.4 var(--font-geo)}
+
+/* Carta y Novedades: fecha de tueste y estado, solo texto */
+.k-lot-roast{display:block;margin-top:.35rem;color:var(--soft);font:400 12px/1.4 var(--font-geo)}
+.k-lot-roast+.k-lot-roast{margin-top:.1rem}
+.k-lot-roast+.k-lot-meta-line{margin-top:.35rem}
+.kiln-shell .k-lot-price.is-soldout{color:var(--soft)}
+
+/* Ficha: tueste bajo el precio y agotado sin botón */
+.k-pdp2-price{flex:none;display:grid;justify-items:end;gap:.4rem;text-align:right}
+.k-pdp2-roast{margin:0;color:var(--soft);font:400 12px/1.3 var(--font-geo)}
+.k-pdp2-price .k-pdp2-roast:first-of-type{margin-top:.35rem}
+.k-soldout{display:grid;justify-items:start;gap:1rem;margin-top:clamp(2rem,4vw,2.75rem)}
+.k-soldout-label{margin:0;color:var(--soft);font:400 17px/1 var(--font-geo)}
+.k-soldout-form{display:flex;flex-wrap:wrap;align-items:baseline;gap:.75rem 1.25rem;width:100%;max-width:26rem}
+.kiln-shell .k-soldout-form input{flex:1;min-width:12rem;height:2.4rem;padding:0;border:0;border-bottom:1px solid rgba(255,255,255,.25);outline:0;background:none;color:#fff;font:400 15px/1 var(--font-geo);transition:border-color .2s}
+.kiln-shell .k-soldout-form input::placeholder{color:#4a4a4a}
+.kiln-shell .k-soldout-form input:focus{border-bottom-color:#fff}
+.kiln-shell .k-soldout-form input[aria-invalid="true"]{border-bottom-color:#e8765f}
+.k-soldout-form .k-field-error{flex-basis:100%}
+.k-soldout-done{margin:0;color:#fff;font:300 17px/1.5 var(--font-serif)}
+
+/* Preparar: guardar bajo «Empezar» */
+.k-brew-cta{display:grid;justify-items:start;gap:1.1rem}
+
+/* Home: entrada al test */
+.k-home-test{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1rem 2rem;padding:clamp(3.5rem,8vw,6rem) clamp(1.25rem,4vw,3.5rem);background:#050505}
+.k-home-test p{max-width:40rem;margin:0;color:#fff;font:300 clamp(1.4rem,2.4vw,2rem)/1.3 var(--font-serif)}
+
+/* Test: panel negro, opciones en texto */
+.kiln-shell .k-modal-center.k-matcher{max-width:640px;padding:clamp(1.75rem,4vw,2.75rem);border:1px solid var(--hair);background:#050505;color:#fff;box-shadow:none}
+.k-matcher-head{display:flex;align-items:baseline;justify-content:space-between;gap:1.5rem;margin-bottom:clamp(2rem,4vw,2.75rem)}
+.k-matcher-head h2{margin:0;color:#fff;font:300 clamp(1.75rem,3vw,2.25rem)/1.1 var(--font-geo);letter-spacing:-.01em}
+.kiln-shell .k-matcher-close{flex:none;padding:.3rem 0;border:0;background:none;color:#fff;font:400 14px/1 var(--font-geo);cursor:pointer;transition:opacity .2s}
+.kiln-shell .k-matcher-close:hover,.kiln-shell .k-matcher-close:focus-visible{opacity:.6;outline:none}
+.k-matcher-q{display:grid;gap:.85rem;padding:1.25rem 0;border-top:1px solid var(--hair)}
+.k-matcher-question{margin:0;color:var(--soft);font:400 13px/1.3 var(--font-geo)}
+.k-matcher-options{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem 1rem}
+.k-matcher-options>span{color:#3a3a3a;font:400 18px/1 var(--font-geo)}
+.kiln-shell .k-matcher-options button{padding:.15rem 0;border:0;border-bottom:1px solid transparent;background:none;color:var(--soft);font:300 clamp(1.4rem,2.6vw,1.75rem)/1.2 var(--font-geo);cursor:pointer;transition:color .2s,border-color .2s}
+.kiln-shell .k-matcher-options button:hover{color:#fff}
+.kiln-shell .k-matcher-options button[aria-checked="true"]{color:#fff;border-bottom-color:#fff}
+.kiln-shell .k-matcher-options button:focus-visible{color:#fff;outline:none;border-bottom-color:var(--soft)}
+.k-matcher-result{display:grid;justify-items:start;gap:1rem;padding-top:1.75rem;border-top:1px solid var(--hair);animation:kRiseIn .35s cubic-bezier(.16,1,.3,1) both}
+.k-matcher-result h3{margin:0;color:#fff;font:300 clamp(2.25rem,5vw,3.25rem)/1 var(--font-geo);letter-spacing:-.02em}
+.k-matcher-why{max-width:32rem;margin:0 0 .75rem;color:#fff;font:300 clamp(1.1rem,1.8vw,1.3rem)/1.4 var(--font-serif)}
+.kiln-shell .k-matcher-result .k-btn-solid{width:auto;min-width:14rem;padding:0 2rem}
+
+/* Cuenta · Mis cafés */
+.k-mine{display:grid;gap:clamp(3rem,6vw,4.5rem)}
+.k-ritual{display:grid;justify-items:start;gap:.6rem}
+.k-ritual h2{margin:.25rem 0 0;color:#fff;font:300 clamp(2.5rem,5vw,4rem)/1 var(--font-geo);letter-spacing:-.02em}
+.k-ritual-method{margin:0;color:var(--soft);font:400 15px/1.3 var(--font-geo)}
+.kiln-shell .k-ritual .k-btn-solid{width:auto;min-width:14rem;margin-top:1.25rem;padding:0 2.5rem}
+.k-mine-search{display:grid;gap:1rem;max-width:52rem}
+.kiln-shell .k-mine-search input{width:100%;height:3rem;padding:0;border:0;border-bottom:1px solid rgba(255,255,255,.25);outline:0;background:none;color:#fff;font:300 clamp(1.25rem,2vw,1.5rem)/1 var(--font-geo);transition:border-color .2s}
+.kiln-shell .k-mine-search input::placeholder{color:#4a4a4a}
+.kiln-shell .k-mine-search input:focus{border-bottom-color:#fff}
+.kiln-shell .k-mine-search input::-webkit-search-cancel-button{filter:invert(1);opacity:.4}
+.k-mine-results{margin:0;padding:0;list-style:none}
+.k-mine-results li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;align-items:baseline;gap:1.5rem;padding:.95rem 0;border-bottom:1px solid var(--hair)}
+.k-mine-name{color:#fff;font:400 15px/1.3 var(--font-geo)}
+.k-mine-results small{color:var(--soft);font:400 13px/1.35 var(--font-geo);text-align:right}
+.k-mine-none{margin:0;color:var(--soft);font:300 17px/1.4 var(--font-serif)}
+.k-mine-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:.4rem 1.5rem}
+.k-mine-list{display:grid;gap:1.25rem}
+.k-mine-list h3{margin:0}
+.k-mine-list ul{margin:0;padding:0;border-bottom:1px solid var(--hair);list-style:none}
+.k-mine-list li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:1.5rem;padding:1.1rem 0;border-top:1px solid var(--hair)}
+.k-mine-list .k-thumb{width:44px}
+
+/* Pedido desplegado: «— Preparar» en las líneas de café */
+.k-order-lines li{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 5.5rem 6.5rem}
+.k-order-lines li>.k-text-link{justify-self:end}
+
+@media(max-width:640px){
+  .k-home-test{flex-direction:column}
+  .k-mine-results li{grid-template-columns:minmax(0,1fr) auto}
+  .k-mine-results small{grid-column:1;grid-row:2;text-align:left}
+  .k-mine-results .k-mine-actions{grid-row:1/3;grid-column:2}
+  .k-mine-list li{grid-template-columns:44px minmax(0,1fr)}
+  .k-mine-list .k-mine-actions{grid-column:2;justify-content:flex-start}
+  .k-order-lines li{grid-template-columns:minmax(0,1fr) auto}
+  .k-order-lines li>.k-text-link{grid-column:1;justify-self:start}
+}
+@media(prefers-reduced-motion:reduce){.k-matcher-result{animation:none}}
+.k-matcher-head{margin-bottom:clamp(1.25rem,3vh,2rem)}
+.k-matcher-q{gap:.6rem;padding:clamp(.85rem,2vh,1.25rem) 0}
+.k-matcher-result{gap:.75rem;padding-top:clamp(1rem,2.5vh,1.75rem)}
+.k-matcher-result h3{font-size:clamp(2rem,4.5vw,2.75rem)}
+.k-matcher-why{margin-bottom:.5rem}
+
+/* ==========================================================================
+   Marca y ayuda: Historia, Visítanos, Profesionales, Envíos, Devoluciones,
+   Preguntas frecuentes y Contacto (título, frase, filas)
+   ========================================================================== */
+.k-page{display:grid;align-content:start;gap:clamp(3rem,7vw,5rem);padding:clamp(3rem,8vw,7rem) clamp(1.25rem,4vw,3.5rem) clamp(5rem,10vw,9rem);color:#fff}
+.k-page-rows{display:grid;max-width:52rem;margin:0;border-bottom:1px solid var(--hair)}
+.k-page-rows>div{display:grid;grid-template-columns:minmax(9rem,14rem) minmax(0,1fr);align-items:baseline;gap:1.5rem;padding:1.15rem 0;border-top:1px solid var(--hair)}
+.k-page-rows dt{color:var(--soft);font:400 13px/1.4 var(--font-geo)}
+.k-page-rows dd{margin:0;color:#fff;font:400 15px/1.5 var(--font-geo)}
+.k-page-rows dd .k-text-link{margin-left:.35rem}
+.k-page-rows dd a{color:#fff;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.3);transition:border-color .2s}
+.k-page-rows dd a:hover,.k-page-rows dd a:focus-visible{border-bottom-color:#fff;outline:none}
+.k-page-note{margin:1.25rem 0 0;color:var(--soft);font:400 13px/1.5 var(--font-geo)}
+.k-page-done{margin:0;color:#fff;font:300 clamp(1.25rem,2vw,1.5rem)/1.4 var(--font-serif);animation:kRiseIn .35s cubic-bezier(.16,1,.3,1) both}
+.k-page-form{display:grid;gap:2rem;max-width:34rem;animation:kRiseIn .35s cubic-bezier(.16,1,.3,1) both}
+.kiln-shell .k-page-form .k-btn-solid{justify-self:start;width:auto;min-width:14rem;padding:0 2.5rem}
+.kiln-shell .k-field input[type="number"]{-moz-appearance:textfield}
+.kiln-shell .k-field input[type="number"]::-webkit-inner-spin-button{opacity:.4}
+.k-page-lines{display:grid;gap:.85rem;max-width:40rem;margin:0;padding:0;list-style:none}
+.k-page-lines li{padding-bottom:.85rem;border-bottom:1px solid var(--hair);color:#fff;font:400 16px/1.4 var(--font-geo)}
+.k-page-links{display:flex;flex-wrap:wrap;gap:.75rem 2.25rem}
+
+/* Historia: una foto grande y tres capítulos en texto */
+.k-history-photo{margin:0;aspect-ratio:16/9;max-height:78svh;overflow:hidden;background:#111}
+.k-history-photo img{display:block;width:100%;height:100%;object-fit:cover;filter:grayscale(1)}
+.k-history-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(2rem,5vw,4rem);margin:0;padding:0;list-style:none}
+.k-history-steps li{display:grid;align-content:start;gap:.75rem;padding-top:1.25rem;border-top:1px solid var(--hair)}
+.k-history-no{color:var(--soft);font:400 13px/1 var(--font-geo);font-variant-numeric:tabular-nums}
+.k-history-steps h2{margin:0;color:#fff;font:300 clamp(1.75rem,3vw,2.5rem)/1.1 var(--font-geo);letter-spacing:-.01em}
+.k-history-steps p{max-width:22rem;margin:0;color:#b8b8b8;font:300 17px/1.45 var(--font-serif)}
+.k-history-curve{display:block;width:100%;max-width:22rem;height:2.25rem}
+
+/* Visítanos: foto a un lado, tabla al otro */
+.k-visit-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(2.5rem,6vw,5rem);align-items:start}
+.k-visit-photo{position:sticky;top:7rem;margin:0;aspect-ratio:4/5;overflow:hidden;background:#111}
+.k-visit-photo img{display:block;width:100%;height:100%;object-fit:cover;filter:grayscale(1)}
+.k-visit-info{display:grid;align-content:start;gap:0}
+.k-visit-info .k-page-rows>div{grid-template-columns:minmax(7rem,9.5rem) minmax(0,1fr)}
+.kiln-shell .k-visit-toggle{justify-self:start;margin-top:2.25rem}
+.k-visit-info .k-page-form,.k-visit-info .k-page-done{margin-top:2.25rem}
+
+/* Preguntas frecuentes: pregunta en blanco, respuesta en gris */
+.k-faq{max-width:52rem;margin:0;padding:0;border-bottom:1px solid var(--hair);list-style:none}
+.k-faq li{border-top:1px solid var(--hair)}
+.kiln-shell .k-faq button{display:flex;align-items:baseline;justify-content:space-between;gap:1.5rem;width:100%;padding:1.2rem 0;border:0;background:none;color:#fff;font:400 16px/1.35 var(--font-geo);text-align:left;cursor:pointer;transition:opacity .2s}
+.kiln-shell .k-faq button:hover{opacity:.7}
+.kiln-shell .k-faq button:focus-visible{outline:none}
+.kiln-shell .k-faq button:focus-visible span{text-decoration:underline;text-underline-offset:.25em;text-decoration-thickness:1px}
+.k-faq i{flex:none;width:1em;color:var(--soft);font:400 16px/1 var(--font-geo);font-style:normal;text-align:center}
+.k-faq-answer p{max-width:38rem;margin:-.35rem 0 1.25rem;color:#b8b8b8;font:300 17px/1.45 var(--font-serif);animation:kRiseIn .3s ease-out both}
+
+@media(max-width:900px){
+  .k-history-steps{grid-template-columns:1fr}
+  .k-visit-layout{grid-template-columns:1fr}
+  .k-visit-photo{position:static;aspect-ratio:5/4}
+}
+@media(max-width:640px){
+  .k-page-rows>div,.k-visit-info .k-page-rows>div{grid-template-columns:1fr;gap:.35rem}
+}
+@media(prefers-reduced-motion:reduce){.k-page-done,.k-page-form,.k-faq-answer p{animation:none}}
+.k-history-photo{aspect-ratio:auto;width:100%;height:min(56.25vw,78svh);max-height:none}
+.k-history-curve{height:3.25rem;opacity:.75}

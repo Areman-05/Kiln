@@ -3,11 +3,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { KilnWordmark } from "./Brand"
-import { Bag } from "./Bag"
 import {
   BAG_SIZES,
   COFFEE_LOTS,
   OBJECTS,
+  stockOf,
   type KilnObject,
   type Producer,
   type BagSizeOption,
@@ -25,16 +25,23 @@ import {
 import { HomeView, NewArrivalsView, ProductDetailView, ShopView } from "./Views"
 import { OriginView } from "./Origin"
 import { ObjectDetailView, ObjectsView } from "./Objects"
-import { StudioView, VisitView, WholesaleView } from "./ExtraViews"
+import { ContactView, FaqView, HistoryView, ReturnsView, ShippingView, VisitView, WholesaleView } from "./Pages"
 import { SubscriptionsView } from "./Subscriptions"
-import { PrepareView } from "./Brew"
+import { PrepareView, type MethodId } from "./Brew"
 import {
   AccountView,
+  EMPTY_MY_COFFEES,
   demoSubscription,
+  loadMyCoffees,
   loadOrders,
   loadRatings,
+  loadSubs,
+  persistMyCoffees,
   persistOrders,
   persistRatings,
+  persistSubs,
+  type AccountTab,
+  type MyCoffees,
   type Order,
   type Rating,
 } from "./Account"
@@ -56,6 +63,58 @@ type ViewTransitionDocument = Document & {
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const supportsViewTransitions = () => typeof (document as ViewTransitionDocument).startViewTransition === "function"
 
+/* Test de la home: preparación y gusto → un café disponible de la carta */
+type MatchBrew = "filtro" | "espresso" | "prensa"
+type MatchFlavor = "floral" | "fruta" | "cacao"
+const MATCH_BREWS: [MatchBrew, string][] = [
+  ["filtro", "Filtro"],
+  ["espresso", "Espresso"],
+  ["prensa", "Prensa"],
+]
+const MATCH_FLAVORS: [MatchFlavor, string][] = [
+  ["floral", "Floral"],
+  ["fruta", "Fruta"],
+  ["cacao", "Cacao"],
+]
+const CACAO_RE = /cacao|chocolate|caramelo|avellana|almendra|toffee|nuez|melaza|praliné/i
+const FRUIT_RE = /fresa|frambuesa|grosella|cereza|mango|maracuy|albaric|melocot|nectarina|ciruela|mora|arándano|piña|uva|naranja|mandarina|pomelo|limón|lima|manzana|pera|granada|frutos/i
+const FLORAL_RE = /flor|jazmín|azahar|rosa|lavanda|bergamota|hibisco|té/i
+const PROCESS_NOUN: Record<CoffeeLot["process"], string> = {
+  Lavado: "lavado",
+  Natural: "natural",
+  "Honey / Semilavado": "honey",
+  "Maceración carbónica": "proceso carbónico",
+  Ensamblaje: "ensamblaje",
+}
+const BREW_NOUN: Record<MatchBrew, string> = { filtro: "el filtro", espresso: "el espresso", prensa: "la prensa" }
+
+function matchCoffee(brew: MatchBrew, flavor: MatchFlavor) {
+  const roastFit = (lot: CoffeeLot) =>
+    brew === "filtro"
+      ? { Filtro: 3, Omnitueste: 2, Espresso: 0 }[lot.roast]
+      : brew === "espresso"
+        ? { Espresso: 3, Omnitueste: 2, Filtro: 0 }[lot.roast]
+        : { Omnitueste: 3, Espresso: 2, Filtro: 1 }[lot.roast]
+  const tasteFit = (lot: CoffeeLot) => {
+    const { floral, acidity, sweetness, body } = lot.sensory
+    if (flavor === "floral") return floral
+    if (flavor === "cacao") return lot.notes.filter((n) => CACAO_RE.test(n)).length * 3 + body * 0.6 - acidity * 0.4
+    return (lot.notes.some((n) => FRUIT_RE.test(n)) ? 5 : 0) + acidity * 0.5 + sweetness * 0.3 - floral * 0.2
+  }
+  const pool = COFFEE_LOTS.filter((l) => l.category !== "Formatos" && stockOf(l) !== "soldout")
+  const lot = pool.reduce((best, l) => (roastFit(l) * 3 + tasteFit(l) > roastFit(best) * 3 + tasteFit(best) ? l : best), pool[0])
+  const process = PROCESS_NOUN[lot.process]
+  // La frase cita primero las notas que responden a lo elegido
+  const re = flavor === "floral" ? FLORAL_RE : flavor === "cacao" ? CACAO_RE : FRUIT_RE
+  const notes = [...lot.notes.filter((n) => re.test(n)), ...lot.notes.filter((n) => !re.test(n))]
+  const tasting = `${notes[0].toLowerCase()} y ${notes[1].toLowerCase()} en taza`
+  const why =
+    flavor === "cacao"
+      ? `Te encaja por el cuerpo de este ${process} y ${BREW_NOUN[brew]}: ${tasting}.`
+      : `Te encaja por el ${process} ${flavor === "floral" ? "floral" : "frutal"} y ${BREW_NOUN[brew]}: ${tasting}.`
+  return { lot, why }
+}
+
 export default function KilnApp() {
   const [view, setView] = useState<ViewName>("home")
   const [shopCategory, setShopCategory] = useState<string>("Todos")
@@ -73,38 +132,22 @@ export default function KilnApp() {
   // Último café visto: receta por defecto en Preparar
   const [lastLotId, setLastLotId] = useState<string | null>(null)
 
-  // Carrito con un lote inicial realista para poder probar el checkout de inmediato
-  const [cart, setCart] = useState<CartItem[]>([
-    {
-      key: "halo-hartume-250g-En grano- puntual",
-      lotId: "halo-hartume",
-      name: "Halo Hartume",
-      origin: "Gedeb · Yirgacheffe, Etiopía",
-      tone: "ivory",
-      no: "01",
-      size: "250g",
-      grind: "En grano",
-      purchaseMode: " puntual",
-      unitPrice: 19.5,
-      qty: 1,
-    },
-  ])
+  const [cart, setCart] = useState<CartItem[]>([])
   const [cartOpen, setCartOpen] = useState<boolean>(false)
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>("shipping")
 
-  // Cuentas y sesión simuladas (persisten en el navegador hasta conectar Payload)
+  // Cuentas en el navegador. La sesión no se recuerda: cada visita empieza en Entrar.
   const [accounts, setAccounts] = useState<Account[]>(() => loadAccounts())
-  const [sessionEmail, setSessionEmail] = useState<string | null>(() => window.localStorage.getItem(SESSION_KEY))
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null)
   const session = accounts.find((a) => a.email === sessionEmail) ?? null
   useEffect(() => persistAccounts(accounts), [accounts])
   useEffect(() => {
     try {
-      if (sessionEmail) window.localStorage.setItem(SESSION_KEY, sessionEmail)
-      else window.localStorage.removeItem(SESSION_KEY)
+      window.localStorage.removeItem(SESSION_KEY)
     } catch {
       /* almacenamiento no disponible */
     }
-  }, [sessionEmail])
+  }, [])
 
   // Pedidos y valoraciones por cuenta (simulados en el navegador)
   const [orders, setOrders] = useState<Record<string, Order[]>>(() => loadOrders())
@@ -112,15 +155,29 @@ export default function KilnApp() {
   useEffect(() => persistOrders(orders), [orders])
   useEffect(() => persistRatings(ratings), [ratings])
 
-  // Suscripción activa para el panel de usuario
-  const [activeSub, setActiveSub] = useState<ActiveSubscription | null>(null)
-  // La cuenta de prueba llega con una suscripción de ejemplo (una vez por visita)
-  const demoSubSeeded = useRef(false)
+  // Mis cafés por cuenta; guardar sin sesión espera a que se entre
+  const [myCoffees, setMyCoffees] = useState<Record<string, MyCoffees>>(() => loadMyCoffees())
+  useEffect(() => persistMyCoffees(myCoffees), [myCoffees])
+  const [pendingSave, setPendingSave] = useState<string | null>(null)
+  const [accountEntryTab, setAccountEntryTab] = useState<AccountTab>("orders")
+  const mine = (sessionEmail && myCoffees[sessionEmail]) || EMPTY_MY_COFFEES
+  const updateMine = (email: string, change: (current: MyCoffees) => MyCoffees) =>
+    setMyCoffees((prev) => ({ ...prev, [email]: change(prev[email] ?? EMPTY_MY_COFFEES) }))
+  const addSaved = (email: string, lotId: string) =>
+    updateMine(email, (m) => (m.saved.includes(lotId) ? m : { ...m, saved: [lotId, ...m.saved] }))
+
+  // Suscripción por cuenta: se recupera al volver a entrar
+  const [subsByEmail, setSubsByEmail] = useState<Record<string, ActiveSubscription | null>>(() => loadSubs())
+  useEffect(() => persistSubs(subsByEmail), [subsByEmail])
+  const activeSub = sessionEmail ? (subsByEmail[sessionEmail] ?? null) : null
+  const setActiveSub = (next: ActiveSubscription | null) => {
+    if (!sessionEmail) return
+    setSubsByEmail((prev) => ({ ...prev, [sessionEmail]: next }))
+  }
   useEffect(() => {
-    if (view !== "account" || sessionEmail !== DEMO_ACCOUNT.email || demoSubSeeded.current) return
-    demoSubSeeded.current = true
-    setActiveSub((current) => current ?? demoSubscription())
-  }, [view, sessionEmail])
+    if (sessionEmail !== DEMO_ACCOUNT.email) return
+    setSubsByEmail((prev) => (prev[DEMO_ACCOUNT.email] ? prev : { ...prev, [DEMO_ACCOUNT.email]: demoSubscription() }))
+  }, [sessionEmail])
   // Solo una suscripción activa da derecho al 12% en compras puntuales
   const isMember = activeSub?.status === "Activa"
 
@@ -134,8 +191,8 @@ export default function KilnApp() {
   const [searchIndex, setSearchIndex] = useState<number>(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [matcherOpen, setMatcherOpen] = useState<boolean>(false)
-  const [matcherBrew, setMatcherBrew] = useState<"filtro" | "espresso" | "ambos">("filtro")
-  const [matcherFlavor, setMatcherFlavor] = useState<"floral" | "frutal" | "cacao">("floral")
+  const [matcherBrew, setMatcherBrew] = useState<MatchBrew | null>(null)
+  const [matcherFlavor, setMatcherFlavor] = useState<MatchFlavor | null>(null)
 
   // Toast con opción Deshacer (Heurística de Nielsen #3)
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null)
@@ -405,6 +462,7 @@ export default function KilnApp() {
     cadenceWeeks?: number,
     options?: { silent?: boolean }
   ) => {
+    if (stockOf(lot) === "soldout") return
     const unitPrice = priceFor(lot, size, purchaseMode)
     const key = `${lot.id}-${size}-${grind}-${purchaseMode}`
 
@@ -477,16 +535,46 @@ export default function KilnApp() {
       : 3.9
   const cartTotal = cartSubtotal + shippingCost
 
-  // Recomendación del Asistente Sensorial
-  const recommendedLot = useMemo(() => {
-    if (matcherBrew === "espresso" || matcherFlavor === "cacao") {
-      return COFFEE_LOTS.find((l) => l.id === "kiln-house") ?? COFFEE_LOTS[0]
+  // Test de la home: un solo café de la carta cuando las dos respuestas están elegidas
+  const matcherPick = useMemo(
+    () => (matcherBrew && matcherFlavor ? matchCoffee(matcherBrew, matcherFlavor) : null),
+    [matcherBrew, matcherFlavor]
+  )
+  const openMatcher = () => {
+    setMatcherBrew(null)
+    setMatcherFlavor(null)
+    setMatcherOpen(true)
+  }
+
+  // Guardar en mis cafés: con sesión al momento; sin sesión, tras entrar
+  const saveCoffee = (lotId: string) => {
+    if (sessionEmail) {
+      addSaved(sessionEmail, lotId)
+      return
     }
-    if (matcherFlavor === "frutal") {
-      return COFFEE_LOTS.find((l) => l.id === "karinga-ab") ?? COFFEE_LOTS[1]
-    }
-    return COFFEE_LOTS[0]
-  }, [matcherBrew, matcherFlavor])
+    setPendingSave(lotId)
+    setAccountEntryTab("mycoffees")
+    setMatcherOpen(false)
+    navigateWithTransition("account")
+  }
+  useEffect(() => {
+    if (!sessionEmail || !pendingSave) return
+    addSaved(sessionEmail, pendingSave)
+    setPendingSave(null)
+    const lot = COFFEE_LOTS.find((l) => l.id === pendingSave)
+    showToast(`${lot?.name ?? "Café"} guardado en mis cafés.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionEmail, pendingSave])
+
+  // Receta terminada con sesión: pasa a Usados y se convierte en el ritual
+  const recordRecipe = (lotId: string, method: MethodId) => {
+    if (!sessionEmail) return
+    updateMine(sessionEmail, (m) => ({
+      ...m,
+      ritual: { lotId, method },
+      used: [{ lotId, method, date: new Date().toISOString() }, ...m.used],
+    }))
+  }
 
   const comparedLots = useMemo(
     () => COFFEE_LOTS.filter((l) => comparedIds.includes(l.id)),
@@ -512,9 +600,13 @@ export default function KilnApp() {
     shop: "Tienda de Café",
     product: selectedLot.name,
     subscriptions: "Suscripciones (Personal, Regalo y Oficinas)",
-    studio: "Estudio & Tostador",
-    visit: "Visítanos · nuestro estudio",
-    wholesale: "Profesionales B2B",
+    studio: "Historia",
+    visit: "Visítanos",
+    wholesale: "Profesionales",
+    shipping: "Envíos",
+    returns: "Devoluciones",
+    faq: "Preguntas frecuentes",
+    contact: "Contacto",
     brew: "Preparar",
     account: "Cuenta",
     checkout: "Pedido",
@@ -527,7 +619,7 @@ export default function KilnApp() {
   return (
     <div
       ref={shellRef}
-      className={`kiln-shell ${mobileMenuOpen ? "is-menu-open" : ""} ${["shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account"].includes(view) ? "is-dark" : ""} ${supportsViewTransitions() ? "" : "no-vt"}`}
+      className={`kiln-shell ${mobileMenuOpen ? "is-menu-open" : ""} ${["shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account", "studio", "visit", "wholesale", "shipping", "returns", "faq", "contact"].includes(view) ? "is-dark" : ""} ${supportsViewTransitions() ? "" : "no-vt"}`}
     >
       {/* 1. BARRA SUPERIOR DE ESTADO DE TUESTE EN VIVO (Heurística #1) */}
       <div className="k-roast-bar">
@@ -673,6 +765,7 @@ export default function KilnApp() {
             aria-current={view === "account" ? "page" : undefined}
             onClick={() => {
               setSearchModalOpen(false)
+              setAccountEntryTab("orders")
               navigateWithTransition("account")
             }}
           >
@@ -736,7 +829,7 @@ export default function KilnApp() {
       </aside>
 
       {/* 3. BARRA DE RASTRO (BREADCRUMBS) EN VISTAS INTERNAS */}
-      {!["home", "shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account"].includes(view) && (
+      {!["home", "shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account", "studio", "visit", "wholesale", "shipping", "returns", "faq", "contact"].includes(view) && (
         <div className="k-breadcrumb-bar">
           <div className="k-container">
             <div className="k-breadcrumbs">
@@ -757,6 +850,7 @@ export default function KilnApp() {
             onNavigate={(target) => navigateWithTransition(target)}
             onOpenSeason={() => navigateWithTransition("news")}
             onOpenSubTab={(t) => setSubTab(t)}
+            onOpenMatcher={openMatcher}
           />
         )}
 
@@ -857,6 +951,9 @@ export default function KilnApp() {
           <PrepareView
             defaultLotId={lastLotId ?? cart.find((i) => !i.kind && COFFEE_LOTS.some((l) => l.id === i.lotId))?.lotId ?? COFFEE_LOTS[0].id}
             onOpenLot={openLotDetail}
+            isSaved={(lotId) => mine.saved.includes(lotId)}
+            onSave={saveCoffee}
+            onRecipeDone={recordRecipe}
           />
         )}
 
@@ -935,14 +1032,28 @@ export default function KilnApp() {
             }}
             onShowPicks={(lotIds) => navigateTo("shop", "Todos", { picks: lotIds })}
             onNotify={showToast}
+            initialTab={accountEntryTab}
+            myCoffees={mine}
+            onSaveCoffee={(lotId) => sessionEmail && addSaved(sessionEmail, lotId)}
+            onRemoveSaved={(lotId) => sessionEmail && updateMine(sessionEmail, (m) => ({ ...m, saved: m.saved.filter((id) => id !== lotId) }))}
+            onSetRitual={(lotId, method) => sessionEmail && updateMine(sessionEmail, (m) => ({ ...m, ritual: { lotId, method } }))}
+            onRecipeDone={recordRecipe}
           />
         )}
 
-        {view === "studio" && <StudioView onNavigate={navigateTo} />}
+        {view === "studio" && <HistoryView onNavigate={navigateWithTransition} />}
 
-        {view === "visit" && <VisitView onNotify={(m) => showToast(m)} />}
+        {view === "visit" && <VisitView />}
 
-        {view === "wholesale" && <WholesaleView onNotify={(m) => showToast(m)} />}
+        {view === "wholesale" && <WholesaleView />}
+
+        {view === "shipping" && <ShippingView onNavigate={navigateWithTransition} />}
+
+        {view === "returns" && <ReturnsView onNavigate={navigateWithTransition} />}
+
+        {view === "faq" && <FaqView />}
+
+        {view === "contact" && <ContactView />}
 
         {view === "checkout" && (
           <CheckoutView
@@ -1055,131 +1166,70 @@ export default function KilnApp() {
         </div>
       </div>
 
-      {/* 8. MODAL ASISTENTE SENSORIAL DE RECOMENDACIÓN */}
+      {/* 8. TEST DE LA HOME: dos preguntas, un café */}
+      <div className={`k-backdrop ${matcherOpen ? "open" : ""}`} onClick={() => setMatcherOpen(false)} />
       <div
-        className={`k-backdrop ${matcherOpen ? "open" : ""}`}
-        onClick={() => setMatcherOpen(false)}
-      />
-      <div className={`k-modal-center ${matcherOpen ? "open" : ""}`} role="dialog" aria-label="Asistente sensorial">
-        <div style={{ padding: "2.25rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
-            <div>
-              <span className="k-eyebrow">Encuentra tu café</span>
-              <h3 className="k-title-md">Encuentra tu lote ideal en dos preguntas</h3>
-            </div>
-            <button type="button" onClick={() => setMatcherOpen(false)}>
-              Cerrar ✕
-            </button>
-          </div>
+        className={`k-modal-center k-matcher ${matcherOpen ? "open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="k-matcher-title"
+        aria-hidden={!matcherOpen}
+      >
+        <header className="k-matcher-head">
+          <h2 id="k-matcher-title">Encuentra tu café</h2>
+          <button type="button" className="k-matcher-close" tabIndex={matcherOpen ? 0 : -1} onClick={() => setMatcherOpen(false)}>
+            Cerrar ✕
+          </button>
+        </header>
 
-          <div style={{ marginBottom: "1.25rem" }}>
-            <span className="k-eyebrow" style={{ display: "block", marginBottom: "0.45rem" }}>
-              1. ¿Cómo preparas el café habitualmente?
-            </span>
-            <div className="k-selector-grid">
-              {[
-                { id: "filtro", label: "Filtro / V60 / Chemex" },
-                { id: "espresso", label: "Espresso / Italiana / Leche" },
-                { id: "ambos", label: "Prensa / AeroPress / Ambos" },
-              ].map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  className={`k-selector-option ${matcherBrew === b.id ? "active" : ""}`}
-                  onClick={() => setMatcherBrew(b.id as typeof matcherBrew)}
-                >
-                  {b.label}
-                </button>
+        {(
+          [
+            ["¿Cómo lo preparas?", MATCH_BREWS, matcherBrew, setMatcherBrew],
+            ["¿Qué te apetece?", MATCH_FLAVORS, matcherFlavor, setMatcherFlavor],
+          ] as [string, [string, string][], string | null, (v: never) => void][]
+        ).map(([question, options, value, set]) => (
+          <div key={question} className="k-matcher-q">
+            <p className="k-matcher-question" id={`k-matcher-${question.length}`}>
+              {question}
+            </p>
+            <div className="k-matcher-options" role="radiogroup" aria-labelledby={`k-matcher-${question.length}`}>
+              {options.map(([id, label], i) => (
+                <React.Fragment key={id}>
+                  {i > 0 && <span aria-hidden="true">·</span>}
+                  <button type="button" role="radio" aria-checked={value === id} tabIndex={matcherOpen ? 0 : -1} onClick={() => set(id as never)}>
+                    {label}
+                  </button>
+                </React.Fragment>
               ))}
             </div>
           </div>
+        ))}
 
-          <div style={{ marginBottom: "1.5rem" }}>
-            <span className="k-eyebrow" style={{ display: "block", marginBottom: "0.45rem" }}>
-              2. ¿Qué perfil en taza te atrae más hoy?
-            </span>
-            <div className="k-selector-grid">
-              {[
-                { id: "floral", label: "Floral, jazmín y té delicado" },
-                { id: "frutal", label: "Fruta jugosa y acidez vibrante" },
-                { id: "cacao", label: "Cacao 70%, avellana y caramelo" },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`k-selector-option ${matcherFlavor === f.id ? "active" : ""}`}
-                  onClick={() => setMatcherFlavor(f.id as typeof matcherFlavor)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div
-            style={{
-              background: "var(--bg-secondary)",
-              padding: "1.5rem",
-              borderRadius: "var(--radius-sm)",
-              display: "flex",
-              gap: "1.5rem",
-              alignItems: "center",
-              flexWrap: "wrap",
-            }}
-          >
-            <Bag
-              lot={{
-                name: recommendedLot.name,
-                no: recommendedLot.no,
-                origin: recommendedLot.origin,
-                variety: recommendedLot.variety,
-                altitude: recommendedLot.altitude,
-                process: recommendedLot.process,
-                roast: recommendedLot.roast,
-                notes: recommendedLot.notes,
-                tone: recommendedLot.tone,
+        {matcherPick && (
+          <div className="k-matcher-result" key={matcherPick.lot.id} aria-live="polite">
+            <p className="k-co-label">Tu café</p>
+            <h3>{matcherPick.lot.name}</h3>
+            <p className="k-matcher-why">{matcherPick.why}</p>
+            <button
+              type="button"
+              className="k-btn-solid"
+              tabIndex={matcherOpen ? 0 : -1}
+              onClick={() => {
+                setMatcherOpen(false)
+                openLotDetail(matcherPick.lot)
               }}
-              size="sm"
-            />
-            <div style={{ flex: 1, minWidth: "220px" }}>
-              <span className="k-eyebrow">Nuestra recomendación</span>
-              <h4 className="k-title-md" style={{ margin: "0.2rem 0" }}>
-                Lote {recommendedLot.no} · {recommendedLot.name}
-              </h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--ink-secondary)", marginBottom: "0.85rem" }}>
-                {recommendedLot.origin} · Notas: {recommendedLot.notes.join(" · ")}
-              </p>
-              <div style={{ display: "flex", gap: "0.65rem" }}>
-                <button
-                  type="button"
-                  className="k-btn-primary"
-                  onClick={() => {
-                    handleAddToCart(
-                      recommendedLot,
-                      "250g",
-                      matcherBrew === "espresso" ? "Espresso" : "Filtro / V60",
-                      1,
-                      " puntual"
-                    )
-                    setMatcherOpen(false)
-                  }}
-                >
-                  Añadir 250 g ({formatEur(recommendedLot.price250)})
-                </button>
-                <button
-                  type="button"
-                  className="k-btn-secondary"
-                  onClick={() => {
-                    setMatcherOpen(false)
-                    openLotDetail(recommendedLot)
-                  }}
-                >
-                  Ver ficha completa
-                </button>
-              </div>
-            </div>
+            >
+              Ver {matcherPick.lot.name}
+            </button>
+            {mine.saved.includes(matcherPick.lot.id) ? (
+              <span className="k-saved-label">Guardado</span>
+            ) : (
+              <button type="button" className="k-text-link" tabIndex={matcherOpen ? 0 : -1} onClick={() => saveCoffee(matcherPick.lot.id)}>
+                — Guardar en mis cafés
+              </button>
+            )}
           </div>
-        </div>
+        )}
       </div>
 
       {/* 9. CESTA: panel lateral solo con los productos */}
@@ -1232,6 +1282,7 @@ export default function KilnApp() {
                 "Kiln",
                 [
                   ["Origen", () => navigateWithTransition("origin")],
+                  ["Historia", () => navigateWithTransition("studio")],
                   ["Preparar", () => navigateWithTransition("brew")],
                   ["Visítanos", () => navigateWithTransition("visit")],
                   ["Profesionales", () => navigateWithTransition("wholesale")],
@@ -1240,10 +1291,10 @@ export default function KilnApp() {
               [
                 "Ayuda",
                 [
-                  ["Envíos", () => { window.location.href = "mailto:hola@kilncoffee.es?subject=Env%C3%ADos" }],
-                  ["Devoluciones", () => { window.location.href = "mailto:hola@kilncoffee.es?subject=Devoluciones" }],
-                  ["Preguntas frecuentes", () => { window.location.href = "mailto:hola@kilncoffee.es?subject=Preguntas%20frecuentes" }],
-                  ["Contacto", () => { window.location.href = "mailto:hola@kilncoffee.es" }],
+                  ["Envíos", () => navigateWithTransition("shipping")],
+                  ["Devoluciones", () => navigateWithTransition("returns")],
+                  ["Preguntas frecuentes", () => navigateWithTransition("faq")],
+                  ["Contacto", () => navigateWithTransition("contact")],
                 ],
               ],
             ] as [string, [string, () => void][]][]

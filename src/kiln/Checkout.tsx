@@ -12,7 +12,7 @@ import { KilnPattern, KilnWordmark } from "./Brand"
    ========================================================================== */
 export type SavedAddress = { name: string; address: string; postal: string; city: string; phone: string }
 export type SavedPayment = { method: "card"; brand: string; last4: string; exp: string } | { method: "paypal" | "bizum" }
-export type Account = { email: string; name: string; address?: SavedAddress; payment?: SavedPayment; grind?: GrindOption }
+export type Account = { email: string; name: string; password?: string; address?: SavedAddress; payment?: SavedPayment; grind?: GrindOption }
 export type DeliveryMethod = "shipping" | "pickup"
 
 export const DEMO_ACCOUNT: Account = {
@@ -630,8 +630,8 @@ export function CheckoutView({
     if (session) return goTo(nextAfter("id"))
     if (!emailValid) return
     if (existing) {
-      // Simulación: cualquier contraseña de 4 o más caracteres es válida
-      if (password.length >= 4) enterWith(existing)
+      const passwordOk = existing.password ? password === existing.password : password.length >= 4
+      if (passwordOk) enterWith(existing)
       return
     }
     goTo(nextAfter("id"))
@@ -720,6 +720,7 @@ export function CheckoutView({
     const account: Account = {
       email: placed.email,
       name: placed.address.name,
+      password: newPassword,
       address: placed.delivery === "shipping" ? placed.address : undefined,
       payment: placed.payment,
     }
@@ -896,7 +897,13 @@ export function CheckoutView({
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    error={tried.id && password.length < 4 ? "Introduce tu contraseña." : undefined}
+                    error={
+                      tried.id && existing?.password && password !== existing.password
+                        ? "La contraseña no coincide."
+                        : tried.id && password.length < 4
+                          ? "Introduce tu contraseña."
+                          : undefined
+                    }
                   />
                   <button type="submit" className="k-btn-solid">
                     Entrar

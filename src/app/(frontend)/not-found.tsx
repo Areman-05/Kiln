@@ -1,23 +1,23 @@
 import Link from "next/link"
 
 /**
- * Custom not-found page for the frontend.
- * This renders when `notFound()` is called from any page in the (frontend) route group.
- *
- * Customize this component to match your app's design and provide helpful navigation.
+ * Página que no existe: mismo sistema que la tienda (negro, Jost y Newsreader).
+ * Se renderiza para rutas sin vista y cuando una página llama a `notFound()`.
  */
 export default function NotFound() {
   return (
-    <main className="mx-auto flex min-h-[50vh] max-w-2xl flex-col items-center justify-center px-8 py-16 text-center">
-      <h1 className="text-3xl font-semibold tracking-tight">Page Not Found</h1>
-      <p className="mt-4 text-zinc-600">
-        The page you&apos;re looking for doesn&apos;t exist or has been moved.
+    <main className="flex min-h-screen flex-col justify-center gap-8 bg-[#050505] px-5 py-24 text-white sm:px-14">
+      <h1 className="m-0 font-['Jost',sans-serif] text-[clamp(2.75rem,6vw,5.5rem)] font-light leading-none tracking-[-0.02em]">
+        Esta página no existe.
+      </h1>
+      <p className="m-0 max-w-[40rem] font-['Newsreader',Georgia,serif] text-[clamp(1.35rem,2vw,1.85rem)] font-light leading-[1.35] indent-[2.5em]">
+        El enlace no lleva a ninguna vista de Kiln.
       </p>
       <Link
-        className="mt-6 font-medium text-blue-600 underline-offset-4 hover:underline"
         href="/"
+        className="self-start font-['Jost',sans-serif] text-[13px] leading-[1.4] text-white no-underline transition-opacity hover:opacity-60 focus-visible:opacity-60 focus-visible:outline-none"
       >
-        &larr; Back to Home
+        — Volver a la tienda
       </Link>
     </main>
   )
