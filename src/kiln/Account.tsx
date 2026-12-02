@@ -1,6 +1,7 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useMemo, useState } from "react"
+import { BREW_COFFEES, RecipeMode, buildRecipe, methodName, type MethodId } from "./Brew"
 import { CoffeeThumb, DEMO_ACCOUNT, Field, TextSelect, type Account } from "./Checkout"
 import { formatEur, type ActiveSubscription, type CartItem } from "./Components"
 import { BAG_SIZES, COFFEE_LOTS, GRIND_OPTIONS, type BagSizeOption, type CoffeeLot, type GrindOption } from "./data"
@@ -11,10 +12,16 @@ import { cadenceLabel, shipmentDates, sizeLabel } from "./Subscriptions"
    ========================================================================== */
 export type Order = { number: string; date: string; items: CartItem[]; total: number }
 export type Rating = "like" | "dislike"
+// Mis cafés: guardados, recetas terminadas y el ritual (último café y método)
+export type UsedEntry = { lotId: string; date: string; method: MethodId }
+export type MyCoffees = { saved: string[]; used: UsedEntry[]; ritual?: { lotId: string; method: MethodId } }
+export const EMPTY_MY_COFFEES: MyCoffees = { saved: [], used: [] }
 type ByEmail<T> = Record<string, T>
 
 const ORDERS_KEY = "kiln-orders"
 const RATINGS_KEY = "kiln-ratings"
+const MY_COFFEES_KEY = "kiln-my-coffees"
+const SUBS_KEY = "kiln-subscriptions"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DAY = 86_400_000
 
@@ -69,6 +76,17 @@ export const loadOrders = () => loadByEmail<Order[]>(ORDERS_KEY, DEMO_ORDERS)
 export const persistOrders = (orders: ByEmail<Order[]>) => persist(ORDERS_KEY, orders)
 export const loadRatings = () => loadByEmail<Record<string, Rating>>(RATINGS_KEY, () => ({ ...DEMO_RATINGS }))
 export const persistRatings = (ratings: ByEmail<Record<string, Rating>>) => persist(RATINGS_KEY, ratings)
+export const loadMyCoffees = () => loadByEmail<MyCoffees>(MY_COFFEES_KEY, () => ({ ...EMPTY_MY_COFFEES }))
+export const persistMyCoffees = (value: ByEmail<MyCoffees>) => persist(MY_COFFEES_KEY, value)
+export const loadSubs = (): ByEmail<ActiveSubscription | null> => {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(SUBS_KEY) ?? "{}")
+    return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {}
+  } catch {
+    return {}
+  }
+}
+export const persistSubs = (value: ByEmail<ActiveSubscription | null>) => persist(SUBS_KEY, value)
 
 // Suscripción de ejemplo de la cuenta de prueba
 export const demoSubscription = (): ActiveSubscription => {
@@ -147,10 +165,12 @@ export function tasteProfile(ratings: Record<string, Rating>) {
 /* ==========================================================================
    VISTA CUENTA
    ========================================================================== */
-type Tab = "orders" | "subscription" | "taste" | "details"
+export type AccountTab = "orders" | "subscription" | "mycoffees" | "taste" | "details"
+type Tab = AccountTab
 const TABS: [Tab, string][] = [
   ["orders", "Pedidos"],
   ["subscription", "Suscripción"],
+  ["mycoffees", "Mis cafés"],
   ["taste", "Perfil de sabor"],
   ["details", "Datos"],
 ]
@@ -175,10 +195,30 @@ export function AccountView(props: {
   onRate: (lotId: string, rating: Rating | null) => void
   onShowPicks: (lotIds: string[]) => void
   onNotify: (message: string) => void
+  myCoffees: MyCoffees
+  onSaveCoffee: (lotId: string) => void
+  onRemoveSaved: (lotId: string) => void
+  onSetRitual: (lotId: string, method: MethodId) => void
+  onRecipeDone: (lotId: string, method: MethodId) => void
+  initialTab?: AccountTab
 }) {
-  const [tab, setTab] = useState<Tab>("orders")
-  const { session } = props
+  const [tab, setTab] = useState<Tab>(props.initialTab ?? "orders")
+  const [cooking, setCooking] = useState<{ lotId: string; method: MethodId } | null>(null)
+  const { session, orders, myCoffees } = props
+  const ritual = ritualFor(myCoffees, orders)
+  const recipe = useMemo(() => {
+    const lot = cooking && COFFEE_LOTS.find((l) => l.id === cooking.lotId)
+    return cooking && lot ? buildRecipe(cooking.method, lot) : null
+  }, [cooking])
   if (!session) return <SignIn {...props} />
+
+  // Preparar desde cualquier sitio de la cuenta: pasa a ser el ritual y abre la receta
+  const prepare = (lotId: string) => {
+    const method = ritual?.method ?? "v60"
+    props.onSetRitual(lotId, method)
+    setTab("mycoffees")
+    setCooking({ lotId, method })
+  }
 
   return (
     <section className="k-account">
@@ -197,12 +237,194 @@ export function AccountView(props: {
         ))}
       </nav>
       <div className="k-account-panel" key={tab}>
-        {tab === "orders" && <Orders {...props} />}
+        {tab === "orders" && <Orders {...props} onPrepare={prepare} />}
         {tab === "subscription" && <Subscription {...props} />}
+        {tab === "mycoffees" && <MyCoffeesPanel {...props} ritual={ritual} onPrepare={prepare} onStartRitual={() => ritual && setCooking(ritual)} />}
         {tab === "taste" && <Taste {...props} />}
         {tab === "details" && <Details key={session.email} {...props} session={session} />}
       </div>
+
+      {recipe && cooking && (
+        <RecipeMode
+          key={`${cooking.lotId}-${cooking.method}`}
+          recipe={recipe}
+          backLabel="— Volver a mis cafés"
+          onClose={() => setCooking(null)}
+          onComplete={() => props.onRecipeDone(cooking.lotId, cooking.method)}
+          onBackToCoffee={() => {
+            setCooking(null)
+            setTab("mycoffees")
+            window.scrollTo({ top: 0 })
+          }}
+        />
+      )}
     </section>
+  )
+}
+
+/* ---------- Mis cafés ---------- */
+// Ritual: el último café preparado o, si no hay, el del pedido más reciente con V60
+function ritualFor(mine: MyCoffees, orders: Order[]) {
+  if (mine.ritual && COFFEE_LOTS.some((l) => l.id === mine.ritual?.lotId)) return mine.ritual
+  const latest = orders.flatMap((o) => o.items).find(isCoffee)
+  return latest ? { lotId: latest.lotId, method: "v60" as MethodId } : null
+}
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "")
+const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+
+function MyCoffeesPanel({
+  myCoffees,
+  orders,
+  ritual,
+  onPrepare,
+  onStartRitual,
+  onSaveCoffee,
+  onRemoveSaved,
+  onOpenLot,
+  onShop,
+}: React.ComponentProps<typeof AccountView> & {
+  ritual: { lotId: string; method: MethodId } | null
+  onPrepare: (lotId: string) => void
+  onStartRitual: () => void
+}) {
+  const [query, setQuery] = useState("")
+  const lotById = (id: string) => COFFEE_LOTS.find((l) => l.id === id)
+  const isSaved = (id: string) => myCoffees.saved.includes(id)
+
+  // Usados: pedidos y recetas terminadas, un café por fila con su uso más reciente
+  const used = useMemo(() => {
+    const rows = new Map<string, { lot: CoffeeLot; time: number; context: string }>()
+    const add = (lotId: string, iso: string, context: string) => {
+      const lot = COFFEE_LOTS.find((l) => l.id === lotId)
+      const time = new Date(iso).getTime()
+      if (lot && (!rows.has(lotId) || rows.get(lotId)!.time < time)) rows.set(lotId, { lot, time, context })
+    }
+    orders.forEach((o) => o.items.filter(isCoffee).forEach((i) => add(i.lotId, o.date, `Pedido ${o.number}`)))
+    myCoffees.used.forEach((u) => add(u.lotId, u.date, `${shortDay(u.date)} · ${methodName(u.method)}`))
+    return Array.from(rows.values()).sort((a, b) => b.time - a.time)
+  }, [orders, myCoffees.used])
+
+  const q = normalize(query.trim())
+  const results = q
+    ? BREW_COFFEES.filter((l) => normalize(`${l.name} ${l.notes.join(" ")} ${l.country} ${l.process}`).includes(q)).slice(0, 8)
+    : []
+  const ritualLot = ritual && lotById(ritual.lotId)
+
+  const saveAction = (id: string) =>
+    isSaved(id) ? (
+      <span className="k-saved-label">Guardado</span>
+    ) : (
+      <button type="button" className="k-text-link" onClick={() => onSaveCoffee(id)}>
+        — Guardar
+      </button>
+    )
+
+  return (
+    <div className="k-mine">
+      {ritualLot && ritual ? (
+        <section className="k-ritual" aria-labelledby="k-ritual-title">
+          <p className="k-co-label">Tu ritual</p>
+          <h2 id="k-ritual-title">{ritualLot.name}</h2>
+          <p className="k-ritual-method">{methodName(ritual.method)}</p>
+          <button type="button" className="k-btn-solid" onClick={onStartRitual}>
+            Empezar
+          </button>
+        </section>
+      ) : (
+        used.length === 0 && (
+          <div className="k-account-empty">
+            <p className="k-prose">Cuando prepares un café, quedará aquí.</p>
+            <button type="button" className="k-text-link" onClick={onShop}>
+              — Ver la carta
+            </button>
+          </div>
+        )
+      )}
+
+      <section className="k-mine-search" aria-label="Buscar un café">
+        <label htmlFor="k-mine-search" className="k-visually-hidden">
+          Buscar un café
+        </label>
+        <input id="k-mine-search" type="search" placeholder="Buscar un café" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {q &&
+          (results.length ? (
+            <ul className="k-mine-results" aria-live="polite">
+              {results.map((lot) => (
+                <li key={lot.id}>
+                  <span className="k-mine-name">{lot.name}</span>
+                  <small>{lot.notes.join(" · ")}</small>
+                  <div className="k-mine-actions">
+                    <button type="button" className="k-text-link" onClick={() => onPrepare(lot.id)}>
+                      — Preparar
+                    </button>
+                    {saveAction(lot.id)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="k-mine-none" aria-live="polite">
+              No hay resultados.
+            </p>
+          ))}
+      </section>
+
+      {myCoffees.saved.length > 0 && (
+        <section className="k-mine-list" aria-labelledby="k-mine-saved">
+          <h3 id="k-mine-saved" className="k-co-label">
+            Guardados
+          </h3>
+          <ul>
+            {myCoffees.saved.map(lotById).filter((l): l is CoffeeLot => !!l).map((lot) => (
+              <li key={lot.id}>
+                <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
+                <div className="k-taste-info">
+                  <button type="button" className="k-cart-name" onClick={() => onOpenLot(lot)}>
+                    {lot.name}
+                  </button>
+                  <small>{lot.notes.join(" · ")}</small>
+                </div>
+                <div className="k-mine-actions">
+                  <button type="button" className="k-text-link" onClick={() => onPrepare(lot.id)}>
+                    — Preparar
+                  </button>
+                  <button type="button" className="k-text-link" onClick={() => onRemoveSaved(lot.id)}>
+                    — Quitar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {used.length > 0 && (
+        <section className="k-mine-list" aria-labelledby="k-mine-used">
+          <h3 id="k-mine-used" className="k-co-label">
+            Usados
+          </h3>
+          <ul>
+            {used.map(({ lot, context }) => (
+              <li key={lot.id}>
+                <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
+                <div className="k-taste-info">
+                  <button type="button" className="k-cart-name" onClick={() => onOpenLot(lot)}>
+                    {lot.name}
+                  </button>
+                  <small>{context}</small>
+                </div>
+                <div className="k-mine-actions">
+                  <button type="button" className="k-text-link" onClick={() => onPrepare(lot.id)}>
+                    — Preparar
+                  </button>
+                  {!isSaved(lot.id) && saveAction(lot.id)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   )
 }
 
@@ -226,7 +448,12 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
         : mode === "create" && existing
           ? "Ya hay una cuenta con este email."
           : "",
-    password: password.length < minPassword ? `Mínimo ${minPassword} caracteres.` : "",
+    password:
+      password.length < minPassword
+        ? `Mínimo ${minPassword} caracteres.`
+        : mode === "signin" && existing?.password && existing.password !== password
+          ? "La contraseña no coincide."
+          : "",
   }
   const show = (key: keyof typeof errors) => (tried && errors[key]) || undefined
 
@@ -240,7 +467,7 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
     if (mode === "signin" && existing) onSignIn(existing)
-    if (mode === "create") onCreateAccount({ email: trimmed, name: name.trim() })
+    if (mode === "create") onCreateAccount({ email: trimmed, name: name.trim(), password })
   }
 
   return (
@@ -287,7 +514,7 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
 }
 
 /* ---------- Pedidos ---------- */
-function Orders({ orders, onRepeatOrder, onShop }: React.ComponentProps<typeof AccountView>) {
+function Orders({ orders, onRepeatOrder, onShop, onPrepare }: React.ComponentProps<typeof AccountView> & { onPrepare: (lotId: string) => void }) {
   const [openNumber, setOpenNumber] = useState<string | null>(null)
   if (!orders.length) {
     return (
@@ -337,6 +564,13 @@ function Orders({ orders, onRepeatOrder, onShop }: React.ComponentProps<typeof A
                     </span>
                     <small>{item.kind ? item.origin : `${sizeLabel(item.size)} · ${item.grind}`}</small>
                     <span>{formatEur(item.unitPrice * item.qty)}</span>
+                    {isCoffee(item) ? (
+                      <button type="button" className="k-text-link" onClick={() => onPrepare(item.lotId)}>
+                        — Preparar
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
                   </li>
                 ))}
               </ul>
