@@ -1,3 +1,5 @@
+import { asset } from "./asset"
+
 export type GrindOption =
   | "En grano"
   | "Filtro / V60"
@@ -932,7 +934,7 @@ export type KilnObject = {
   photos: string[]
 }
 
-const objectPhotos = (id: string) => [`/kiln/objects/${id}-1.jpg`, `/kiln/objects/${id}-2.jpg`]
+const objectPhotos = (id: string) => [asset(`kiln/objects/${id}-1.jpg`), asset(`kiln/objects/${id}-2.jpg`)]
 
 export const OBJECTS: KilnObject[] = [
   {
@@ -1018,3 +1020,27 @@ export const OBJECTS: KilnObject[] = [
     photos: objectPhotos("molinillo"),
   },
 ]
+
+/* ==========================================================================
+   Existencias y fecha de tueste por lote
+   ========================================================================== */
+// Dos lotes agotados (ninguno es el destacado de Novedades) y uno en últimas bolsas
+const SOLD_OUT_IDS = ["boquete-geisha-natural", "kirinyaga-kii"]
+const LAST_BAGS_IDS = ["puno-sandia"]
+export type Stock = "available" | "last" | "soldout"
+export const stockOf = (lot: Pick<CoffeeLot, "id">): Stock =>
+  SOLD_OUT_IDS.includes(lot.id) ? "soldout" : LAST_BAGS_IDS.includes(lot.id) ? "last" : "available"
+
+// Tueste reciente y distinto según el lote: entre 1 y 13 días atrás, siempre en día laborable
+export const roastDateOf = (lot: Pick<CoffeeLot, "id">) => {
+  const index = Math.max(0, COFFEE_LOTS.findIndex((l) => l.id === lot.id))
+  const d = new Date()
+  d.setHours(12, 0, 0, 0)
+  d.setDate(d.getDate() - (1 + ((index * 5) % 13)))
+  if (d.getDay() === 0) d.setDate(d.getDate() - 2)
+  if (d.getDay() === 6) d.setDate(d.getDate() - 1)
+  return d
+}
+// «23 nov»
+export const roastLabel = (lot: Pick<CoffeeLot, "id">) =>
+  roastDateOf(lot).toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "")

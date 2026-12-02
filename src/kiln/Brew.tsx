@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { asset } from "./asset"
 import { TextSelect } from "./Checkout"
 import { COFFEE_LOTS, type CoffeeLot } from "./data"
 
@@ -30,7 +31,7 @@ export const METHODS: MethodDef[] = [
   {
     id: "v60",
     name: "V60",
-    photo: "/kiln/brew/v60.jpg",
+    photo: asset("kiln/brew/v60.jpg"),
     difficulty: "Media",
     intro: "Un cono, un papel y un vertido paciente. La taza más limpia y la que mejor deja oír al café.",
     dose: 15,
@@ -49,7 +50,7 @@ export const METHODS: MethodDef[] = [
   {
     id: "chemex",
     name: "Chemex",
-    photo: "/kiln/brew/chemex.jpg",
+    photo: asset("kiln/brew/chemex.jpg"),
     difficulty: "Media",
     intro: "Papel grueso y una jarra para compartir. Más cuerpo que la V60, igual de nítida.",
     dose: 30,
@@ -68,7 +69,7 @@ export const METHODS: MethodDef[] = [
   {
     id: "aeropress",
     name: "AeroPress",
-    photo: "/kiln/brew/aeropress.jpg",
+    photo: asset("kiln/brew/aeropress.jpg"),
     difficulty: "Fácil",
     intro: "Inmersión corta y un poco de presión. Difícil que salga mal, fácil de llevar a cualquier sitio.",
     dose: 15,
@@ -87,7 +88,7 @@ export const METHODS: MethodDef[] = [
   {
     id: "prensa",
     name: "Prensa francesa",
-    photo: "/kiln/brew/prensa.jpg",
+    photo: asset("kiln/brew/prensa.jpg"),
     difficulty: "Fácil",
     intro: "Todo el café, toda el agua y cuatro minutos. Cuerpo redondo y textura densa.",
     dose: 30,
@@ -106,7 +107,7 @@ export const METHODS: MethodDef[] = [
   {
     id: "espresso",
     name: "Espresso",
-    photo: "/kiln/brew/espresso.jpg",
+    photo: asset("kiln/brew/espresso.jpg"),
     difficulty: "Exigente",
     intro: "Nueve bares, treinta segundos. Cada gramo y cada segundo cuentan.",
     dose: 18,
@@ -123,7 +124,7 @@ export const METHODS: MethodDef[] = [
   {
     id: "italiana",
     name: "Italiana",
-    photo: "/kiln/brew/italiana.jpg",
+    photo: asset("kiln/brew/italiana.jpg"),
     difficulty: "Fácil",
     intro: "La cafetera de casa. Con agua caliente y fuego medio, sin amargor.",
     dose: 20,
@@ -244,7 +245,21 @@ const targetAt = (recipe: Recipe, index: number) => {
 /* ==========================================================================
    PÁGINA PREPARAR: índice de métodos y ficha de cada uno
    ========================================================================== */
-export function PrepareView({ defaultLotId, onOpenLot }: { defaultLotId: string; onOpenLot: (lot: CoffeeLot) => void }) {
+export const methodName = (id: MethodId) => METHODS.find((m) => m.id === id)?.name ?? "V60"
+
+export function PrepareView({
+  defaultLotId,
+  onOpenLot,
+  isSaved,
+  onSave,
+  onRecipeDone,
+}: {
+  defaultLotId: string
+  onOpenLot: (lot: CoffeeLot) => void
+  isSaved: (lotId: string) => boolean
+  onSave: (lotId: string) => void
+  onRecipeDone: (lotId: string, method: MethodId) => void
+}) {
   const [methodId, setMethodId] = useState<MethodId | null>(null)
   const [lotId, setLotId] = useState<string>(BREW_COFFEES.some((l) => l.id === defaultLotId) ? defaultLotId : BREW_COFFEES[0].id)
   const [cooking, setCooking] = useState<boolean>(false)
@@ -270,7 +285,7 @@ export function PrepareView({ defaultLotId, onOpenLot }: { defaultLotId: string;
             <li key={m.id}>
               <button type="button" className="k-brew-method" onClick={() => open(m.id)}>
                 <span className="k-brew-photo">
-                  <img src={m.photo} alt="" />
+                  <img src={m.photo} alt="" loading="lazy" decoding="async" />
                 </span>
                 <span className="k-brew-method-name">{m.name}</span>
                 <span className="k-brew-method-meta">
@@ -293,7 +308,7 @@ export function PrepareView({ defaultLotId, onOpenLot }: { defaultLotId: string;
       </button>
       <div className="k-brew-layout">
         <div className="k-brew-figure">
-          <img src={method.photo} alt={`${method.name} preparando café`} />
+          <img src={method.photo} alt={`${method.name} preparando café`} loading="lazy" decoding="async" />
         </div>
         <div className="k-brew-body">
           <h1 className="k-view-title">{method.name}</h1>
@@ -348,9 +363,18 @@ export function PrepareView({ defaultLotId, onOpenLot }: { defaultLotId: string;
             })}
           </ol>
 
-          <button type="button" className="k-btn-solid k-brew-start" onClick={() => setCooking(true)}>
-            Empezar
-          </button>
+          <div className="k-brew-cta">
+            <button type="button" className="k-btn-solid k-brew-start" onClick={() => setCooking(true)}>
+              Empezar
+            </button>
+            {isSaved(lot.id) ? (
+              <span className="k-saved-label">Guardado en mis cafés</span>
+            ) : (
+              <button type="button" className="k-text-link" onClick={() => onSave(lot.id)}>
+                — Guardar en mis cafés
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -358,6 +382,7 @@ export function PrepareView({ defaultLotId, onOpenLot }: { defaultLotId: string;
         <RecipeMode
           recipe={recipe}
           onClose={() => setCooking(false)}
+          onComplete={() => onRecipeDone(lot.id, method.id)}
           onBackToCoffee={() => {
             setCooking(false)
             onOpenLot(lot)
@@ -371,12 +396,34 @@ export function PrepareView({ defaultLotId, onOpenLot }: { defaultLotId: string;
 /* ==========================================================================
    MODO RECETA: pantalla completa, un paso cada vez
    ========================================================================== */
-export function RecipeMode({ recipe, onClose, onBackToCoffee }: { recipe: Recipe; onClose: () => void; onBackToCoffee: () => void }) {
+export function RecipeMode({
+  recipe,
+  onClose,
+  onBackToCoffee,
+  backLabel = "— Volver al café",
+  onComplete,
+}: {
+  recipe: Recipe
+  onClose: () => void
+  onBackToCoffee: () => void
+  backLabel?: string
+  onComplete?: () => void
+}) {
   const [elapsed, setElapsed] = useState<number>(0) // ms desde el inicio de la receta
   const [running, setRunning] = useState<boolean>(true)
   const rootRef = useRef<HTMLDivElement>(null)
   const total = recipe.totalSeconds * 1000
   const done = elapsed >= total
+
+  // Receta terminada: se avisa una sola vez (pasa a «Usados» en la cuenta)
+  const completed = useRef(false)
+  const onCompleteRef = useRef(onComplete)
+  onCompleteRef.current = onComplete
+  useEffect(() => {
+    if (!done || completed.current) return
+    completed.current = true
+    onCompleteRef.current?.()
+  }, [done])
   const index = done ? recipe.steps.length - 1 : Math.max(0, recipe.steps.findIndex((s) => elapsed < (s.start + s.seconds) * 1000))
   const step = recipe.steps[index]
   const stepProgress = done ? 1 : Math.min(1, (elapsed - step.start * 1000) / (step.seconds * 1000))
@@ -461,7 +508,7 @@ export function RecipeMode({ recipe, onClose, onBackToCoffee }: { recipe: Recipe
             {amount(recipe.dose, "g")} · {amount(recipe.water, recipe.unit)} · {clock(recipe.totalSeconds)}
           </p>
           <button type="button" className="k-text-link" onClick={onBackToCoffee}>
-            — Volver al café
+            {backLabel}
           </button>
         </div>
       ) : (
