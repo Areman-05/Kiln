@@ -9,6 +9,8 @@ import {
   PHOTOS,
   SUBSCRIPTION_PLANS,
   lotPhoto,
+  roastLabel,
+  stockOf,
   type BagSizeOption,
   type CoffeeLot,
   type GrindOption,
@@ -29,6 +31,10 @@ export type ViewName =
   | "objects"
   | "object"
   | "account"
+  | "shipping"
+  | "returns"
+  | "faq"
+  | "contact"
 
 export type SubTab = "personal" | "gift" | "office"
 
@@ -256,8 +262,9 @@ export function LotCard({
   isCompared: boolean
   onToggleCompare: (lotId: string) => void
 }) {
-    return (
-    <article className="k-lot-card" data-lot-id={lot.id}>
+  const stock = stockOf(lot)
+  return (
+    <article className={`k-lot-card ${stock === "soldout" ? "is-soldout" : ""}`} data-lot-id={lot.id}>
       <button type="button" className="k-lot-stage" onClick={() => onSelectLot(lot)} aria-label={`Ver ${lot.name}`}>
         <span className="k-lot-chips">
           <span className="k-lot-chip">{lot.roast}</span>
@@ -271,8 +278,10 @@ export function LotCard({
           <button type="button" className="k-lot-title" onClick={() => onSelectLot(lot)}>
             {lot.name}
           </button>
-          <span className="k-lot-price">{formatEur(lot.price250)}</span>
+          <span className={`k-lot-price ${stock === "soldout" ? "is-soldout" : ""}`}>{stock === "soldout" ? "Agotado" : formatEur(lot.price250)}</span>
         </div>
+        <span className="k-lot-roast">Tostado el {roastLabel(lot)}</span>
+        {stock === "last" && <span className="k-lot-roast">Últimas bolsas</span>}
         <span className="k-lot-meta-line">{lot.origin}</span>
       </div>
     </article>

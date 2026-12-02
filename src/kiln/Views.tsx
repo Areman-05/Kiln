@@ -3,7 +3,6 @@
 import React, { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Bag } from "./Bag"
-import { RecipeMode, buildRecipe, methodForLot } from "./Brew"
 import {
   BAG_SIZES,
   COFFEE_LOTS,
@@ -11,6 +10,9 @@ import {
   PHOTOS,
   PRODUCERS,
   producerForLot,
+  roastDateOf,
+  roastLabel,
+  stockOf,
   type Producer,
   type BagSizeOption,
   type CoffeeLot,
@@ -25,10 +27,12 @@ export function HomeView({
   onNavigate,
   onOpenSeason,
   onOpenSubTab,
+  onOpenMatcher,
 }: {
   onNavigate: (v: ViewName) => void
   onOpenSeason: () => void
   onOpenSubTab: (tab: SubTab) => void
+  onOpenMatcher: () => void
 }) {
   const tiles: { label: string; image: string; alt: string; onClick: () => void }[] = [
     { label: "Comprar café", image: PHOTOS.homeShop, alt: "Granos de café tostado", onClick: () => onNavigate("shop") },
@@ -54,6 +58,14 @@ export function HomeView({
           <span className="k-media-title">Nueva colección</span>
         </span>
       </button>
+
+      {/* Entrada al test: dos preguntas, un café */}
+      <div className="k-home-test">
+        <p>¿No sabes por cuál empezar? Dos preguntas y te decimos un café.</p>
+        <button type="button" className="k-text-link" onClick={onOpenMatcher}>
+          — Encuentra tu café
+        </button>
+      </div>
 
       <div className="k-home-v2-grid">
         {tiles.map((tile) => (
@@ -400,13 +412,6 @@ const shortMethod = (method: string) => {
   return known.find((m) => method.includes(m)) ?? method.replace(/\s*\(.*\)/, "").split(" / ")[0]
 }
 
-// Tueste semanal de los lunes: fecha del último lunes, para la etiqueta trasera
-const lastRoastDay = () => {
-  const d = new Date()
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
-  return d.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })
-}
-
 // "2.150 – 2.280 m" → "2.150 m"
 const minAltitude = (altitude: string) => `${altitude.split("–")[0].replace(/m\s*$/i, "").trim()} m`
 
@@ -440,7 +445,10 @@ export function ProductDetailView({
   const [viewDir, setViewDir] = useState<"next" | "prev">("next")
   const [added, setAdded] = useState<boolean>(false)
   const [openInfo, setOpenInfo] = useState<Record<"story" | "brew", boolean>>({ story: false, brew: false })
-  const [cooking, setCooking] = useState<boolean>(false)
+  const stock = stockOf(lot)
+  const soldOut = stock === "soldout"
+  // Avísame: email subrayado y confirmación en una frase
+  const [notify, setNotify] = useState<{ open: boolean; email: string; error: string; sent: boolean }>({ open: false, email: "", error: "", sent: false })
   const addedTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => () => window.clearTimeout(addedTimer.current), [])
@@ -470,11 +478,12 @@ export function ProductDetailView({
     tone: lot.tone,
     weight: sizeObj.label,
     recipe: `${shortMethod(lot.recipe.method)} · ${lot.recipe.doseG} g · ${lot.recipe.waterMl} ml · ${lot.recipe.tempC} °C`,
-    roastedOn: lastRoastDay(),
+    roastedOn: roastDateOf(lot).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" }),
   }
 
   // El botón confirma por sí mismo durante 1,5 s: sin avisos ni saltos de maquetación
   const handleAdd = () => {
+    if (soldOut) return
     onAddToCart(lot, size, grind)
     setAdded(true)
     window.clearTimeout(addedTimer.current)
@@ -536,10 +545,14 @@ export function ProductDetailView({
         <div className="k-pdp2-panel">
           <div className="k-pdp2-title">
             <h1>{lot.name}</h1>
-            <p className="k-pdp2-cost">
-              {formatEur(unitPrice)}
-              <small>{isMember ? `${sizeObj.label} · −12%` : sizeObj.label}</small>
-            </p>
+            <div className="k-pdp2-price">
+              <p className="k-pdp2-cost">
+                {formatEur(unitPrice)}
+                <small>{isMember ? `${sizeObj.label} · −12%` : sizeObj.label}</small>
+              </p>
+              <p className="k-pdp2-roast">Tostado el {roastLabel(lot)}</p>
+              {stock === "last" && <p className="k-pdp2-roast">Últimas bolsas</p>}
+            </div>
           </div>
 
           <div className="k-pdp2-spec">
@@ -553,6 +566,7 @@ export function ProductDetailView({
             )}
           </div>
 
+          {!soldOut && (
           <div className="k-pdp2-options">
             <div className="k-pdp2-option" role="group" aria-labelledby="k-pdp2-size">
               <span id="k-pdp2-size">Tamaño</span>
@@ -591,10 +605,60 @@ export function ProductDetailView({
             )}
           </div>
 
-          <button type="button" className={`k-pdp2-cta ${added ? "is-added" : ""}`} onClick={handleAdd} aria-live="polite">
-            {addLabel}
-          </button>
-          <p className="k-pdp2-note">Tostado esta semana · Envío 24 h gratis desde 38 €</p>
+          )}
+
+          {soldOut ? (
+            <div className="k-soldout">
+              <p className="k-soldout-label">Agotado</p>
+              {notify.sent ? (
+                <p className="k-soldout-done" role="status">
+                  Te avisamos cuando vuelva.
+                </p>
+              ) : notify.open ? (
+                <form
+                  className="k-soldout-form"
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notify.email.trim())
+                    setNotify((n) => (ok ? { ...n, sent: true, error: "" } : { ...n, error: "Introduce un email válido." }))
+                  }}
+                >
+                  <label htmlFor={`k-notify-${lot.id}`} className="k-visually-hidden">
+                    Email para el aviso
+                  </label>
+                  <input
+                    id={`k-notify-${lot.id}`}
+                    type="email"
+                    autoComplete="email"
+                    placeholder="Tu email"
+                    autoFocus
+                    value={notify.email}
+                    aria-invalid={!!notify.error}
+                    aria-describedby={notify.error ? `k-notify-${lot.id}-error` : undefined}
+                    onChange={(e) => setNotify((n) => ({ ...n, email: e.target.value, error: "" }))}
+                  />
+                  <button type="submit" className="k-text-link">
+                    — Avisadme
+                  </button>
+                  {notify.error && (
+                    <p id={`k-notify-${lot.id}-error`} className="k-field-error">
+                      {notify.error}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <button type="button" className="k-text-link" onClick={() => setNotify((n) => ({ ...n, open: true }))}>
+                  — Avísame
+                </button>
+              )}
+            </div>
+          ) : (
+            <button type="button" className={`k-pdp2-cta ${added ? "is-added" : ""}`} onClick={handleAdd} aria-live="polite">
+              {addLabel}
+            </button>
+          )}
+          <p className="k-pdp2-note">Envío 24 h gratis desde 38 €</p>
 
           <div className="k-pdp2-info">
             {infoBlocks.map((block) => {
@@ -610,13 +674,6 @@ export function ProductDetailView({
                     {block.label}
                     <i aria-hidden="true">{open ? "−" : "+"}</i>
                   </button>
-                  {block.id === "brew" && (
-                    <span className="k-pdp2-acc-extra">
-                      <button type="button" className="k-text-link" onClick={() => setCooking(true)}>
-                        — Prepararlo ahora
-                      </button>
-                    </span>
-                  )}
                   <div id={`k-pdp2-${block.id}`} className="k-pdp2-acc-body" aria-hidden={!open}>
                     <div>{block.body}</div>
                   </div>
@@ -626,10 +683,6 @@ export function ProductDetailView({
           </div>
         </div>
       </div>
-
-      {cooking && (
-        <RecipeMode recipe={buildRecipe(methodForLot(lot), lot)} onClose={() => setCooking(false)} onBackToCoffee={() => setCooking(false)} />
-      )}
 
       <div className="k-shop-view k-pdp2-related">
         <h2>Otros cafés</h2>
@@ -647,13 +700,15 @@ export function ProductDetailView({
         </div>
       </div>
 
-      <BodyPortal>
-        <div className="k-pdp2-mobilebar">
-          <button type="button" className={added ? "is-added" : ""} onClick={handleAdd}>
-            {addLabel}
-          </button>
-        </div>
-      </BodyPortal>
+      {!soldOut && (
+        <BodyPortal>
+          <div className="k-pdp2-mobilebar">
+            <button type="button" className={added ? "is-added" : ""} onClick={handleAdd}>
+              {addLabel}
+            </button>
+          </div>
+        </BodyPortal>
+      )}
     </section>
   )
 }
