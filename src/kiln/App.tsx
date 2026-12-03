@@ -40,6 +40,7 @@ import {
   persistOrders,
   persistRatings,
   persistSubs,
+  subStillCovers,
   type AccountTab,
   type MyCoffees,
   type Order,
@@ -52,6 +53,7 @@ import {
   SESSION_KEY,
   loadAccounts,
   persistAccounts,
+  upsertAccountCard,
   type Account,
   type DeliveryMethod,
 } from "./Checkout"
@@ -127,6 +129,7 @@ export default function KilnApp() {
   // Café filtrado por los lotes de un productor (desde Origen)
   const [shopProducer, setShopProducer] = useState<Producer | null>(null)
   const [subTab, setSubTab] = useState<SubTab>("personal")
+  const [subsReturnTo, setSubsReturnTo] = useState<ViewName>("account")
   // «Cafés para ti» desde el perfil de sabor
   const [shopPicks, setShopPicks] = useState<string[] | null>(null)
   // Último café visto: receta por defecto en Preparar
@@ -159,27 +162,41 @@ export default function KilnApp() {
   const [myCoffees, setMyCoffees] = useState<Record<string, MyCoffees>>(() => loadMyCoffees())
   useEffect(() => persistMyCoffees(myCoffees), [myCoffees])
   const [pendingSave, setPendingSave] = useState<string | null>(null)
-  const [accountEntryTab, setAccountEntryTab] = useState<AccountTab>("orders")
+  const [accountEntryTab, setAccountEntryTab] = useState<AccountTab>("subscription")
   const mine = (sessionEmail && myCoffees[sessionEmail]) || EMPTY_MY_COFFEES
   const updateMine = (email: string, change: (current: MyCoffees) => MyCoffees) =>
     setMyCoffees((prev) => ({ ...prev, [email]: change(prev[email] ?? EMPTY_MY_COFFEES) }))
   const addSaved = (email: string, lotId: string) =>
     updateMine(email, (m) => (m.saved.includes(lotId) ? m : { ...m, saved: [lotId, ...m.saved] }))
 
-  // Suscripción por cuenta: se recupera al volver a entrar
-  const [subsByEmail, setSubsByEmail] = useState<Record<string, ActiveSubscription | null>>(() => loadSubs())
+  // Historial de suscripciones por cuenta (activas y canceladas)
+  const [subsByEmail, setSubsByEmail] = useState<Record<string, ActiveSubscription[]>>(() => loadSubs())
   useEffect(() => persistSubs(subsByEmail), [subsByEmail])
-  const activeSub = sessionEmail ? (subsByEmail[sessionEmail] ?? null) : null
-  const setActiveSub = (next: ActiveSubscription | null) => {
+  const mySubscriptions = sessionEmail ? (subsByEmail[sessionEmail] ?? []) : []
+  const activeSub = mySubscriptions.find((s) => subStillCovers(s)) ?? null
+  const patchSub = (subId: string, patch: Partial<ActiveSubscription> | ((s: ActiveSubscription) => ActiveSubscription)) => {
     if (!sessionEmail) return
-    setSubsByEmail((prev) => ({ ...prev, [sessionEmail]: next }))
+    setSubsByEmail((prev) => ({
+      ...prev,
+      [sessionEmail]: (prev[sessionEmail] ?? []).map((s) => {
+        if (s.id !== subId) return s
+        return typeof patch === "function" ? patch(s) : { ...s, ...patch }
+      }),
+    }))
+  }
+  const addSubscription = (sub: ActiveSubscription) => {
+    if (!sessionEmail) return
+    setSubsByEmail((prev) => {
+      const list = prev[sessionEmail] ?? []
+      return { ...prev, [sessionEmail]: [{ ...sub, status: "Activa" as const, endsOn: undefined }, ...list] }
+    })
   }
   useEffect(() => {
     if (sessionEmail !== DEMO_ACCOUNT.email) return
-    setSubsByEmail((prev) => (prev[DEMO_ACCOUNT.email] ? prev : { ...prev, [DEMO_ACCOUNT.email]: demoSubscription() }))
+    setSubsByEmail((prev) => (prev[DEMO_ACCOUNT.email]?.length ? prev : { ...prev, [DEMO_ACCOUNT.email]: [demoSubscription()] }))
   }, [sessionEmail])
-  // Solo una suscripción activa da derecho al 12% en compras puntuales
-  const isMember = activeSub?.status === "Activa"
+  // Alguna suscripción que aún cubre el periodo → 12 % en tienda
+  const isMember = mySubscriptions.some((s) => subStillCovers(s))
 
   // Comparador de Lotes (máx 3)
   const [comparedIds, setComparedIds] = useState<string[]>([])
@@ -195,7 +212,8 @@ export default function KilnApp() {
   const [matcherFlavor, setMatcherFlavor] = useState<MatchFlavor | null>(null)
 
   // Toast con opción Deshacer (Heurística de Nielsen #3)
-  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null)
+  const [toast, setToast] = useState<{ message: string; undo?: () => void; leaving?: boolean } | null>(null)
+  const toastTimers = useRef<number[]>([])
   const [scrolled, setScrolled] = useState<boolean>(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
   const shellRef = useRef<HTMLDivElement>(null)
@@ -278,10 +296,18 @@ export default function KilnApp() {
   }, [])
 
   const showToast = (message: string, undo?: () => void) => {
-    setToast({ message, undo })
-    window.setTimeout(() => {
+    toastTimers.current.forEach((id) => window.clearTimeout(id))
+    setToast({ message, undo, leaving: false })
+    const reduce = prefersReducedMotion()
+    const hold = reduce ? 1600 : 2800
+    const fade = reduce ? 0 : 750
+    const leave = window.setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? { ...prev, leaving: true } : prev))
+    }, hold)
+    const done = window.setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev))
-    }, 4500)
+    }, hold + fade)
+    toastTimers.current = [leave, done]
   }
 
   /* Cambio de vista: fundido corto con View Transitions (o CSS si no hay soporte).
@@ -448,9 +474,39 @@ export default function KilnApp() {
       return prev.map((i) => (i.key === key ? { ...i, key: nextKey, size, grind, unitPrice: priceFor(lot, size, item.purchaseMode) } : i))
     })
 
-  const openSubscriptions = () => {
+  const openSubscriptions = (from?: ViewName, focusGuide = false) => {
+    if (view !== "subscriptions") setSubsReturnTo(from ?? view)
     setSubTab("personal")
-    navigateWithTransition("subscriptions")
+    // Desde Cuenta → FAQ: aterrizar en #k-sub-guide (sin View Transition, para que el scroll funcione)
+    if (view === "subscriptions") {
+      setMobileMenuOpen(false)
+      if (focusGuide) {
+        window.requestAnimationFrame(() => {
+          document.getElementById("k-sub-guide")?.scrollIntoView({ behavior: "smooth", block: "start" })
+        })
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" })
+      }
+      return
+    }
+    runViewChange(
+      () => {
+        setSubTab("personal")
+        setView("subscriptions")
+        setMobileMenuOpen(false)
+        setSearchModalOpen(false)
+        setCartOpen(false)
+      },
+      null,
+      null,
+      focusGuide ? "k-sub-guide" : undefined,
+    )
+  }
+
+  const backFromSubscriptions = () => {
+    const target = subsReturnTo === "subscriptions" ? "account" : subsReturnTo
+    if (target === "account") setAccountEntryTab("subscription")
+    navigateWithTransition(target)
   }
 
   const handleAddToCart = (
@@ -698,10 +754,7 @@ export default function KilnApp() {
                 "subscriptions",
                 "Suscripciones",
                 view === "subscriptions" && subTab !== "gift",
-                () => {
-                  setSubTab("personal")
-                  navigateTo("subscriptions")
-                },
+                () => openSubscriptions(),
               ],
               ["origin", "Origen", view === "origin", () => navigateWithTransition("origin")],
             ] as [string, string, boolean, () => void][]
@@ -731,8 +784,9 @@ export default function KilnApp() {
             tabIndex={mobileMenuOpen ? 0 : -1}
             onClick={() => {
               setSearchModalOpen(false)
+              if (view !== "subscriptions") setSubsReturnTo(view)
               setSubTab("gift")
-              navigateTo("subscriptions")
+              navigateWithTransition("subscriptions")
             }}
           >
             Regalos
@@ -903,24 +957,36 @@ export default function KilnApp() {
         {view === "subscriptions" && (
           <SubscriptionsView
             activeTab={subTab}
-            activeSub={activeSub}
+            onBack={backFromSubscriptions}
+            session={session}
+            findAccount={(email) => accounts.find((a) => a.email === email)}
+            onSignIn={(account) => setSessionEmail(account.email)}
+            onSignOut={() => setSessionEmail(null)}
+            onCreateAccount={(account) => {
+              if (accounts.some((a) => a.email === account.email)) {
+                showToast("Ya hay una cuenta con este email.")
+                return false
+              }
+              setAccounts((prev) => [...prev, account])
+              setSessionEmail(account.email)
+              showToast("Cuenta creada con éxito.")
+              return true
+            }}
+            onUpdateAccount={(account) => {
+              setAccounts((prev) => prev.map((a) => (a.email === account.email ? account : a)))
+            }}
+            onSaveCard={(card) => {
+              if (!sessionEmail) return
+              setAccounts((prev) =>
+                prev.map((a) => (a.email === sessionEmail ? upsertAccountCard(a, card) : a)),
+              )
+              showToast("Tarjeta guardada en tu cuenta.")
+            }}
             onSaveSub={(sub) => {
-              setActiveSub(sub)
+              addSubscription(sub)
               showToast(`Suscripción ${sub.planName} activada correctamente.`)
-            }}
-            onUpdateSubStatus={(status) => {
-              if (!activeSub) return
-              setActiveSub({ ...activeSub, status })
-              showToast(`Estado de tu suscripción actualizado a: ${status}`)
-            }}
-            onSkipNextSubDate={(dateStr) => {
-              if (!activeSub) return
-              const exists = activeSub.skippedDates.includes(dateStr)
-              const nextSkipped = exists
-                ? activeSub.skippedDates.filter((d) => d !== dateStr)
-                : [...activeSub.skippedDates, dateStr]
-              setActiveSub({ ...activeSub, skippedDates: nextSkipped })
-              showToast(exists ? `Entrega del ${dateStr} restaurada.` : `Entrega del ${dateStr} saltada sin cargo.`)
+              setAccountEntryTab("subscription")
+              navigateWithTransition("account")
             }}
             onAddGift={(gift) => {
               const giftKey = `gift-${Date.now()}`
@@ -967,11 +1033,20 @@ export default function KilnApp() {
               window.scrollTo({ top: 0 })
             }}
             onCreateAccount={(account) => {
-              setAccounts((prev) => [...prev.filter((a) => a.email !== account.email), account])
+              if (accounts.some((a) => a.email === account.email)) {
+                showToast("Ya hay una cuenta con este email.")
+                return false
+              }
+              setAccounts((prev) => [...prev, account])
               setSessionEmail(account.email)
-              showToast("Cuenta creada.")
+              showToast("Cuenta creada con éxito.")
+              return true
             }}
             onUpdateAccount={(previousEmail, account) => {
+              if (accounts.some((a) => a.email !== previousEmail && a.email === account.email)) {
+                showToast("Ya hay otra cuenta con este email.")
+                return false
+              }
               setAccounts((prev) => prev.map((a) => (a.email === previousEmail ? account : a)))
               if (account.email !== previousEmail) {
                 // Pedidos y valoraciones siguen a la cuenta si cambia el email
@@ -982,8 +1057,10 @@ export default function KilnApp() {
                 }
                 setOrders(move)
                 setRatings(move)
+                setMyCoffees(move)
                 setSessionEmail(account.email)
               }
+              return true
             }}
             orders={(sessionEmail && orders[sessionEmail]) || []}
             onRepeatOrder={(order) => {
@@ -1000,26 +1077,44 @@ export default function KilnApp() {
             }}
             onOpenLot={openLotDetail}
             onShop={() => navigateWithTransition("shop")}
+            subscriptions={mySubscriptions}
             activeSub={activeSub}
-            onSkipDate={(dateStr) => {
-              if (!activeSub) return
-              const exists = activeSub.skippedDates.includes(dateStr)
-              setActiveSub({
-                ...activeSub,
-                skippedDates: exists ? activeSub.skippedDates.filter((d) => d !== dateStr) : [...activeSub.skippedDates, dateStr],
+            onSkipDate={(subId, dateStr) => {
+              const sub = mySubscriptions.find((s) => s.id === subId)
+              if (!sub || sub.status === "Cancelada") return
+              const exists = sub.skippedDates.includes(dateStr)
+              patchSub(subId, {
+                skippedDates: exists ? sub.skippedDates.filter((d) => d !== dateStr) : [...sub.skippedDates, dateStr],
               })
               showToast(exists ? `Envío del ${dateStr} restaurado.` : `Envío del ${dateStr} saltado, sin cargo.`)
             }}
-            onUpdateSubStatus={(status) => {
-              if (!activeSub) return
-              setActiveSub({ ...activeSub, status })
+            onUpdateSubStatus={(subId, status) => {
+              const sub = mySubscriptions.find((s) => s.id === subId)
+              if (!sub || sub.status === "Cancelada") return
+              patchSub(subId, { status })
               showToast(status === "Pausada" ? "Suscripción en pausa." : "Suscripción reactivada.")
             }}
-            onCancelSub={() => {
-              setActiveSub(null)
-              showToast("Suscripción cancelada.")
+            onCancelSub={(subId) => {
+              const sub = mySubscriptions.find((s) => s.id === subId)
+              if (!sub || sub.status === "Cancelada") return
+              const end = new Date()
+              const paidShipments = Math.max(1, sub.billingShipments ?? 1)
+              end.setDate(end.getDate() + paidShipments * (sub.cadenceWeeks || 4) * 7)
+              patchSub(subId, { status: "Cancelada", endsOn: end.toISOString().slice(0, 10) })
+              showToast(
+                paidShipments > 1
+                  ? "Suscripción cancelada. Sigues recibiendo los envíos ya pagados."
+                  : "Suscripción cancelada. Sigues hasta el final del periodo ya pagado.",
+              )
             }}
-            onChangeCoffee={openSubscriptions}
+            onResumeSub={(subId) => {
+              const sub = mySubscriptions.find((s) => s.id === subId)
+              if (!sub || sub.status !== "Cancelada") return
+              patchSub(subId, { status: "Activa", endsOn: undefined })
+              showToast("Suscripción reanudada.")
+            }}
+            onChangeCoffee={() => openSubscriptions("account")}
+            onLearnSubscription={() => openSubscriptions("account", true)}
             ratings={(sessionEmail && ratings[sessionEmail]) || {}}
             onRate={(lotId, rating) => {
               if (!sessionEmail) return
@@ -1030,7 +1125,11 @@ export default function KilnApp() {
                 return { ...prev, [sessionEmail]: mine }
               })
             }}
-            onShowPicks={(lotIds) => navigateTo("shop", "Todos", { picks: lotIds })}
+            onShowPicks={(lotIds) => {
+              const picks = lotIds.filter(Boolean)
+              setShopProducer(null)
+              navigateTo("shop", "Todos", { picks: picks.length ? picks : null })
+            }}
             onNotify={showToast}
             initialTab={accountEntryTab}
             myCoffees={mine}
@@ -1066,7 +1165,23 @@ export default function KilnApp() {
             findAccount={(email) => accounts.find((a) => a.email === email)}
             onSignIn={(account) => setSessionEmail(account.email)}
             onSignOut={() => setSessionEmail(null)}
-            onSaveAccount={(account) => setAccounts((prev) => [...prev.filter((a) => a.email !== account.email), account])}
+            onSaveAccount={(account) => {
+              if (accounts.some((a) => a.email === account.email)) {
+                showToast("Ya hay una cuenta con este email.")
+                return
+              }
+              setAccounts((prev) => [...prev, account])
+            }}
+            onSaveCard={(card) => {
+              if (!sessionEmail) return
+              setAccounts((prev) =>
+                prev.map((a) => (a.email === sessionEmail ? upsertAccountCard(a, card) : a)),
+              )
+              showToast("Tarjeta guardada en tu cuenta.")
+            }}
+            onUpdateAccount={(account) => {
+              setAccounts((prev) => prev.map((a) => (a.email === account.email ? { ...a, ...account } : a)))
+            }}
             onPlaceOrder={(order) => {
               setCart([])
               const email = order.email.trim().toLowerCase()
@@ -1274,8 +1389,12 @@ export default function KilnApp() {
                   ["Novedades", () => navigateWithTransition("news")],
                   ["Café", () => navigateWithTransition("shop")],
                   ["Objetos", () => navigateWithTransition("objects")],
-                  ["Suscripciones", () => { setSubTab("personal"); navigateTo("subscriptions") }],
-                  ["Regalos", () => { setSubTab("gift"); navigateTo("subscriptions") }],
+                  ["Suscripciones", () => openSubscriptions()],
+                  ["Regalos", () => {
+                    if (view !== "subscriptions") setSubsReturnTo(view)
+                    setSubTab("gift")
+                    navigateWithTransition("subscriptions")
+                  }],
                 ],
               ],
               [
@@ -1361,19 +1480,16 @@ export default function KilnApp() {
 
       {/* 11. TOAST FLOTANTE CON BOTÓN DESHACER */}
       {toast && (
-        <div className="k-toast" role="status">
+        <div className={`k-toast${toast.leaving ? " is-out" : ""}`} role="status">
           <span>{toast.message}</span>
           {toast.undo && (
             <button
               type="button"
+              className="k-toast-undo"
               onClick={() => {
+                toastTimers.current.forEach((id) => window.clearTimeout(id))
                 toast.undo?.()
                 setToast(null)
-              }}
-              style={{
-                color: "#c8a46e",
-                fontSize: "0.75rem",
-                textDecoration: "underline",
               }}
             >
               Deshacer
