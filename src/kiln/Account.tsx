@@ -1,11 +1,28 @@
 "use client"
 
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useId, useMemo, useState } from "react"
 import { BREW_COFFEES, RecipeMode, buildRecipe, methodName, type MethodId } from "./Brew"
-import { CoffeeThumb, DEMO_ACCOUNT, Field, TextSelect, type Account } from "./Checkout"
+import {
+  CoffeeThumb,
+  DEMO_ACCOUNT,
+  Field,
+  TextSelect,
+  accountCards,
+  buildSavedCard,
+  cardFieldErrors,
+  cardLabel,
+  formatCardNumber,
+  formatExp,
+  newPasswordError,
+  personNameError,
+  removeAccountCard,
+  upsertAccountCard,
+  type Account,
+  type SavedCard,
+} from "./Checkout"
 import { formatEur, type ActiveSubscription, type CartItem } from "./Components"
 import { BAG_SIZES, COFFEE_LOTS, GRIND_OPTIONS, type BagSizeOption, type CoffeeLot, type GrindOption } from "./data"
-import { cadenceLabel, shipmentDates, sizeLabel } from "./Subscriptions"
+import { billingLabel, cadenceLabel, formatSubEndDate, shipmentDates, sizeLabel } from "./Subscriptions"
 
 /* ==========================================================================
    Cuenta: zona privada simulada sobre la sesión local del checkout
@@ -78,31 +95,63 @@ export const loadRatings = () => loadByEmail<Record<string, Rating>>(RATINGS_KEY
 export const persistRatings = (ratings: ByEmail<Record<string, Rating>>) => persist(RATINGS_KEY, ratings)
 export const loadMyCoffees = () => loadByEmail<MyCoffees>(MY_COFFEES_KEY, () => ({ ...EMPTY_MY_COFFEES }))
 export const persistMyCoffees = (value: ByEmail<MyCoffees>) => persist(MY_COFFEES_KEY, value)
-export const loadSubs = (): ByEmail<ActiveSubscription | null> => {
+const normalizeSub = (s: ActiveSubscription): ActiveSubscription => ({
+  ...s,
+  billingShipments: s.billingShipments ?? 1,
+  chargeToday: s.chargeToday ?? s.pricePerShipment,
+})
+
+// Historial por cuenta (migra el formato antiguo de una sola suscripción)
+export const loadSubs = (): ByEmail<ActiveSubscription[]> => {
   try {
     const stored = JSON.parse(window.localStorage.getItem(SUBS_KEY) ?? "{}")
-    return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {}
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return {}
+    const out: ByEmail<ActiveSubscription[]> = {}
+    for (const [email, value] of Object.entries(stored as Record<string, unknown>)) {
+      if (Array.isArray(value)) out[email] = (value as ActiveSubscription[]).map(normalizeSub)
+      else if (value && typeof value === "object") out[email] = [normalizeSub(value as ActiveSubscription)]
+    }
+    return out
   } catch {
     return {}
   }
 }
-export const persistSubs = (value: ByEmail<ActiveSubscription | null>) => persist(SUBS_KEY, value)
+export const persistSubs = (value: ByEmail<ActiveSubscription[]>) => persist(SUBS_KEY, value)
+
+export const subStillCovers = (sub: ActiveSubscription) => {
+  if (sub.status === "Activa" || sub.status === "Pausada") return true
+  if (sub.status === "Cancelada" && sub.endsOn) {
+    return new Date(`${sub.endsOn}T23:59:59`).getTime() >= Date.now()
+  }
+  return false
+}
+
+export type SubListFilter = "todas" | "activas" | "canceladas"
+
+export const filterSubscriptions = (list: ActiveSubscription[], filter: SubListFilter) => {
+  if (filter === "activas") return list.filter((s) => s.status === "Activa" || s.status === "Pausada")
+  if (filter === "canceladas") return list.filter((s) => s.status === "Cancelada")
+  return list
+}
 
 // Suscripción de ejemplo de la cuenta de prueba
 export const demoSubscription = (): ActiveSubscription => {
   const lot = COFFEE_LOTS.find((l) => l.id === "halo-hartume") ?? COFFEE_LOTS[0]
+  const pricePerShipment = Math.round(lot.price250 * 0.88 * 100) / 100
   return {
     id: "SUB-2718",
     planName: lot.name,
     size: "250g",
     grind: "En grano",
     bagsPerShipment: 1,
-    cadenceWeeks: 2,
+    cadenceWeeks: 4,
+    billingShipments: 1,
     roastPreference: lot.notes.join(", "),
     status: "Activa",
-    nextDeliveryDate: shipmentDates(2, 1)[0],
+    nextDeliveryDate: shipmentDates(4, 1)[0],
     skippedDates: [],
-    pricePerShipment: Math.round(lot.price250 * 0.88 * 100) / 100,
+    pricePerShipment,
+    chargeToday: pricePerShipment,
   }
 }
 
@@ -155,23 +204,29 @@ export function tasteProfile(ratings: Record<string, Rating>) {
   const dislikedFamily = disliked.length ? mostCommon(disliked.map(familyOf))![0] : null
   const summary = dislikedFamily && dislikedFamily !== family ? `${like} ${DISLIKE_LINE[dislikedFamily]}` : like
 
-  // Cafés para ti: misma familia y mismo proceso u origen, sin los descartados
+  // Sugerencias (no son «los que te gustaron»): misma familia, prioriza afinidad y novedad
   const pool = COFFEE_LOTS.filter((l) => l.category !== "Formatos" && ratings[l.id] !== "dislike" && familyOf(l) === family)
-  const close = pool.filter((l) => l.process === process || l.country === country[0])
-  const picks = (close.length >= 3 ? close : pool).map((l) => l.id)
-  return { summary, picks }
+  const ranked = [...pool].sort((a, b) => {
+    const score = (l: CoffeeLot) =>
+      (l.process === process ? 2 : 0) + (l.country === country[0] ? 2 : 0) + (ratings[l.id] === "like" ? -4 : 0)
+    return score(b) - score(a)
+  })
+  // Pocas valoraciones → pocas sugerencias (p. ej. 2 likes → 4 cafés, no toda la carta)
+  const limit = Math.min(4, Math.max(2, liked.length * 2))
+  const fresh = ranked.filter((l) => ratings[l.id] !== "like")
+  const picks = (fresh.length >= 2 ? fresh : ranked).slice(0, limit).map((l) => l.id)
+  return { summary, picks, likedCount: liked.length }
 }
 
 /* ==========================================================================
    VISTA CUENTA
    ========================================================================== */
-export type AccountTab = "orders" | "subscription" | "mycoffees" | "taste" | "details"
+export type AccountTab = "orders" | "subscription" | "mycoffees" | "details"
 type Tab = AccountTab
 const TABS: [Tab, string][] = [
-  ["orders", "Pedidos"],
   ["subscription", "Suscripción"],
+  ["orders", "Pedidos"],
   ["mycoffees", "Mis cafés"],
-  ["taste", "Perfil de sabor"],
   ["details", "Datos"],
 ]
 
@@ -180,17 +235,20 @@ export function AccountView(props: {
   findAccount: (email: string) => Account | undefined
   onSignIn: (account: Account) => void
   onSignOut: () => void
-  onCreateAccount: (account: Account) => void
-  onUpdateAccount: (previousEmail: string, account: Account) => void
+  onCreateAccount: (account: Account) => boolean
+  onUpdateAccount: (previousEmail: string, account: Account) => boolean | void
   orders: Order[]
   onRepeatOrder: (order: Order) => void
   onOpenLot: (lot: CoffeeLot) => void
   onShop: () => void
+  subscriptions: ActiveSubscription[]
   activeSub: ActiveSubscription | null
-  onSkipDate: (date: string) => void
-  onUpdateSubStatus: (status: "Activa" | "Pausada") => void
-  onCancelSub: () => void
+  onSkipDate: (subId: string, date: string) => void
+  onUpdateSubStatus: (subId: string, status: "Activa" | "Pausada") => void
+  onCancelSub: (subId: string) => void
+  onResumeSub: (subId: string) => void
   onChangeCoffee: () => void
+  onLearnSubscription: () => void
   ratings: Record<string, Rating>
   onRate: (lotId: string, rating: Rating | null) => void
   onShowPicks: (lotIds: string[]) => void
@@ -202,15 +260,82 @@ export function AccountView(props: {
   onRecipeDone: (lotId: string, method: MethodId) => void
   initialTab?: AccountTab
 }) {
-  const [tab, setTab] = useState<Tab>(props.initialTab ?? "orders")
+  const [tab, setTab] = useState<Tab>(props.initialTab ?? "subscription")
   const [cooking, setCooking] = useState<{ lotId: string; method: MethodId } | null>(null)
-  const { session, orders, myCoffees } = props
+  // Detalle de una suscripción: pantalla limpia, sin cabecera ni tabs de cuenta
+  const [subDetailId, setSubDetailId] = useState<string | null>(null)
+  // Instantánea en negro al entrar o salir, con el nombre
+  const [gate, setGate] = useState<{ kind: "in" | "out"; name: string } | null>(null)
+  const [gateLeaving, setGateLeaving] = useState(false)
+  const [justEntered, setJustEntered] = useState(false)
+  const { session, orders, myCoffees, subscriptions } = props
+  const detailSub = subDetailId ? subscriptions.find((s) => s.id === subDetailId) ?? null : null
   const ritual = ritualFor(myCoffees, orders)
   const recipe = useMemo(() => {
     const lot = cooking && COFFEE_LOTS.find((l) => l.id === cooking.lotId)
     return cooking && lot ? buildRecipe(cooking.method, lot) : null
   }, [cooking])
-  if (!session) return <SignIn {...props} />
+
+  useEffect(() => {
+    if (!gate) return
+    window.scrollTo({ top: 0 })
+    const kind = gate.kind
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const hold = reduce ? 500 : 2000
+    const fade = reduce ? 0 : 550
+    const out = window.setTimeout(() => setGateLeaving(true), hold)
+    const done = window.setTimeout(() => {
+      setGate(null)
+      setGateLeaving(false)
+      if (kind === "out") props.onSignOut()
+      else setJustEntered(true)
+    }, hold + fade)
+    return () => {
+      window.clearTimeout(out)
+      window.clearTimeout(done)
+    }
+    // Solo al cambiar la puerta; onSignOut del padre no debe reiniciar el tempo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gate])
+
+  const greet = (account: Account) => {
+    setGateLeaving(false)
+    setJustEntered(false)
+    setGate({ kind: "in", name: firstName(account.name) })
+  }
+
+  const leave = () => {
+    if (!session || gate) return
+    setGateLeaving(false)
+    setJustEntered(false)
+    setGate({ kind: "out", name: firstName(session.name) })
+  }
+
+  if (gate) {
+    return (
+      <section className={`k-welcome${gateLeaving ? " is-out" : ""}`} aria-live="polite" aria-busy="true">
+        <p className="k-welcome-label">{gate.kind === "in" ? "Bienvenido" : "Adiós"}</p>
+        <h1 className="k-welcome-name">{gate.name}</h1>
+      </section>
+    )
+  }
+
+  if (!session) {
+    return (
+      <SignIn
+        {...props}
+        onSignIn={(account) => {
+          greet(account)
+          props.onSignIn(account)
+        }}
+        onCreateAccount={(account) => {
+          const created = props.onCreateAccount(account)
+          if (created) greet(account)
+          return created
+        }}
+      />
+    )
+  }
 
   // Preparar desde cualquier sitio de la cuenta: pasa a ser el ritual y abre la receta
   const prepare = (lotId: string) => {
@@ -220,17 +345,51 @@ export function AccountView(props: {
     setCooking({ lotId, method })
   }
 
+  const openSubDetail = (id: string) => {
+    setSubDetailId(id)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  const closeSubDetail = () => {
+    setSubDetailId(null)
+    setTab("subscription")
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  // Detalle de suscripción: solo esa info, sin Hola ni pestañas
+  if (detailSub) {
+    return (
+      <section className="k-account k-account-sub-detail">
+        <SubscriptionDetail {...props} activeSub={detailSub} onBack={closeSubDetail} />
+      </section>
+    )
+  }
+
   return (
-    <section className="k-account">
+    <section className={`k-account${justEntered ? " is-enter" : ""}`}>
       <header className="k-account-head">
-        <h1 className="k-view-title">Hola, {firstName(session.name)}</h1>
-        <p>{session.email}</p>
+        <div className="k-account-head-row">
+          <div>
+            <h1 className="k-view-title">Hola, {firstName(session.name)}</h1>
+            <p>{session.email}</p>
+          </div>
+          <button type="button" className="k-text-link" onClick={leave}>
+            — Cerrar sesión
+          </button>
+        </div>
       </header>
       <nav className="k-account-tabs" aria-label="Secciones de la cuenta">
         {TABS.map(([id, label], i) => (
           <React.Fragment key={id}>
             {i > 0 && <span aria-hidden="true">·</span>}
-            <button type="button" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+            <button
+              type="button"
+              aria-current={tab === id ? "page" : undefined}
+              onClick={() => {
+                setSubDetailId(null)
+                setTab(id)
+              }}
+            >
               {label}
             </button>
           </React.Fragment>
@@ -238,9 +397,8 @@ export function AccountView(props: {
       </nav>
       <div className="k-account-panel" key={tab}>
         {tab === "orders" && <Orders {...props} onPrepare={prepare} />}
-        {tab === "subscription" && <Subscription {...props} />}
+        {tab === "subscription" && <SubscriptionList {...props} onOpenDetail={openSubDetail} />}
         {tab === "mycoffees" && <MyCoffeesPanel {...props} ritual={ritual} onPrepare={prepare} onStartRitual={() => ritual && setCooking(ritual)} />}
-        {tab === "taste" && <Taste {...props} />}
         {tab === "details" && <Details key={session.email} {...props} session={session} />}
       </div>
 
@@ -272,10 +430,15 @@ function ritualFor(mine: MyCoffees, orders: Order[]) {
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "")
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
 
+const USED_PREVIEW = 3
+
 function MyCoffeesPanel({
   myCoffees,
   orders,
   ritual,
+  ratings,
+  onRate,
+  onShowPicks,
   onPrepare,
   onStartRitual,
   onSaveCoffee,
@@ -288,13 +451,16 @@ function MyCoffeesPanel({
   onStartRitual: () => void
 }) {
   const [query, setQuery] = useState("")
+  const [usedOpen, setUsedOpen] = useState(false)
   const lotById = (id: string) => COFFEE_LOTS.find((l) => l.id === id)
   const isSaved = (id: string) => myCoffees.saved.includes(id)
 
-  // Usados: pedidos y recetas terminadas, un café por fila con su uso más reciente
+  // Usados: pedidos y recetas (sin repetir el ritual ni los ya guardados)
   const used = useMemo(() => {
+    const skip = new Set<string>([...(ritual ? [ritual.lotId] : []), ...myCoffees.saved])
     const rows = new Map<string, { lot: CoffeeLot; time: number; context: string }>()
     const add = (lotId: string, iso: string, context: string) => {
+      if (skip.has(lotId)) return
       const lot = COFFEE_LOTS.find((l) => l.id === lotId)
       const time = new Date(iso).getTime()
       if (lot && (!rows.has(lotId) || rows.get(lotId)!.time < time)) rows.set(lotId, { lot, time, context })
@@ -302,13 +468,15 @@ function MyCoffeesPanel({
     orders.forEach((o) => o.items.filter(isCoffee).forEach((i) => add(i.lotId, o.date, `Pedido ${o.number}`)))
     myCoffees.used.forEach((u) => add(u.lotId, u.date, `${shortDay(u.date)} · ${methodName(u.method)}`))
     return Array.from(rows.values()).sort((a, b) => b.time - a.time)
-  }, [orders, myCoffees.used])
+  }, [orders, myCoffees.used, myCoffees.saved, ritual])
 
+  const usedVisible = usedOpen ? used : used.slice(0, USED_PREVIEW)
   const q = normalize(query.trim())
   const results = q
-    ? BREW_COFFEES.filter((l) => normalize(`${l.name} ${l.notes.join(" ")} ${l.country} ${l.process}`).includes(q)).slice(0, 8)
+    ? BREW_COFFEES.filter((l) => normalize(`${l.name} ${l.notes.join(" ")} ${l.country} ${l.process}`).includes(q)).slice(0, 4)
     : []
   const ritualLot = ritual && lotById(ritual.lotId)
+  const emptyHome = !ritualLot && myCoffees.saved.length === 0 && used.length === 0
 
   const saveAction = (id: string) =>
     isSaved(id) ? (
@@ -321,6 +489,11 @@ function MyCoffeesPanel({
 
   return (
     <div className="k-mine">
+      <header className="k-mine-intro">
+        <p className="k-co-label">Mis cafés</p>
+        <p className="k-mine-promise">Preparar, guardar y afinar tu gusto.</p>
+      </header>
+
       {ritualLot && ritual ? (
         <section className="k-ritual" aria-labelledby="k-ritual-title">
           <p className="k-co-label">Tu ritual</p>
@@ -330,29 +503,68 @@ function MyCoffeesPanel({
             Empezar
           </button>
         </section>
-      ) : (
-        used.length === 0 && (
-          <div className="k-account-empty">
-            <p className="k-prose">Cuando prepares un café, quedará aquí.</p>
-            <button type="button" className="k-text-link" onClick={onShop}>
-              — Ver la carta
-            </button>
-          </div>
-        )
-      )}
+      ) : emptyHome ? (
+        <div className="k-account-empty">
+          <p className="k-prose">Cuando prepares o guardes un café, quedará aquí para repetirlo en un toque.</p>
+          <button type="button" className="k-text-link" onClick={onShop}>
+            — Ver la carta
+          </button>
+        </div>
+      ) : null}
 
-      <section className="k-mine-search" aria-label="Buscar un café">
-        <label htmlFor="k-mine-search" className="k-visually-hidden">
-          Buscar un café
+      <section className="k-mine-list" aria-labelledby="k-mine-saved">
+        <h3 id="k-mine-saved" className="k-co-label">
+          Guardados
+        </h3>
+        {myCoffees.saved.length > 0 ? (
+          <ul>
+            {myCoffees.saved
+              .map(lotById)
+              .filter((l): l is CoffeeLot => !!l)
+              .map((lot) => (
+                <li key={lot.id}>
+                  <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
+                  <div className="k-taste-info">
+                    <button type="button" className="k-cart-name" onClick={() => onOpenLot(lot)}>
+                      {lot.name}
+                    </button>
+                    <small>{lot.notes.join(" · ")}</small>
+                  </div>
+                  <div className="k-mine-actions">
+                    <button type="button" className="k-text-link" onClick={() => onPrepare(lot.id)}>
+                      — Preparar
+                    </button>
+                    <button type="button" className="k-text-link" onClick={() => onRemoveSaved(lot.id)}>
+                      — Quitar
+                    </button>
+                  </div>
+                </li>
+              ))}
+          </ul>
+        ) : (
+          <p className="k-mine-aside">Guarda un café para tenerlo siempre a mano.</p>
+        )}
+      </section>
+
+      <section className="k-mine-search" aria-label="Añadir a guardados">
+        <label htmlFor="k-mine-search" className="k-co-label">
+          Añadir
         </label>
-        <input id="k-mine-search" type="search" placeholder="Buscar un café" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          id="k-mine-search"
+          type="search"
+          placeholder="Nombre del café…"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         {q &&
           (results.length ? (
             <ul className="k-mine-results" aria-live="polite">
               {results.map((lot) => (
                 <li key={lot.id}>
                   <span className="k-mine-name">{lot.name}</span>
-                  <small>{lot.notes.join(" · ")}</small>
+                  <small>{lot.origin}</small>
                   <div className="k-mine-actions">
                     <button type="button" className="k-text-link" onClick={() => onPrepare(lot.id)}>
                       — Preparar
@@ -364,47 +576,18 @@ function MyCoffeesPanel({
             </ul>
           ) : (
             <p className="k-mine-none" aria-live="polite">
-              No hay resultados.
+              No hay coincidencias. Prueba otro nombre.
             </p>
           ))}
       </section>
 
-      {myCoffees.saved.length > 0 && (
-        <section className="k-mine-list" aria-labelledby="k-mine-saved">
-          <h3 id="k-mine-saved" className="k-co-label">
-            Guardados
-          </h3>
-          <ul>
-            {myCoffees.saved.map(lotById).filter((l): l is CoffeeLot => !!l).map((lot) => (
-              <li key={lot.id}>
-                <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
-                <div className="k-taste-info">
-                  <button type="button" className="k-cart-name" onClick={() => onOpenLot(lot)}>
-                    {lot.name}
-                  </button>
-                  <small>{lot.notes.join(" · ")}</small>
-                </div>
-                <div className="k-mine-actions">
-                  <button type="button" className="k-text-link" onClick={() => onPrepare(lot.id)}>
-                    — Preparar
-                  </button>
-                  <button type="button" className="k-text-link" onClick={() => onRemoveSaved(lot.id)}>
-                    — Quitar
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
       {used.length > 0 && (
-        <section className="k-mine-list" aria-labelledby="k-mine-used">
+        <section className="k-mine-list k-mine-used" aria-labelledby="k-mine-used">
           <h3 id="k-mine-used" className="k-co-label">
-            Usados
+            Recientes
           </h3>
           <ul>
-            {used.map(({ lot, context }) => (
+            {usedVisible.map(({ lot, context }) => (
               <li key={lot.id}>
                 <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
                 <div className="k-taste-info">
@@ -422,8 +605,15 @@ function MyCoffeesPanel({
               </li>
             ))}
           </ul>
+          {used.length > USED_PREVIEW && (
+            <button type="button" className="k-text-link" onClick={() => setUsedOpen((v) => !v)}>
+              {usedOpen ? "— Ver menos" : `— Ver todos (${used.length})`}
+            </button>
+          )}
         </section>
       )}
+
+      <TasteSection orders={orders} ratings={ratings} onRate={onRate} onOpenLot={onOpenLot} onShowPicks={onShowPicks} />
     </div>
   )
 }
@@ -438,9 +628,8 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
 
   const trimmed = email.trim().toLowerCase()
   const existing = EMAIL_RE.test(trimmed) ? findAccount(trimmed) : undefined
-  const minPassword = mode === "create" ? 8 : 4
   const errors = {
-    name: mode === "create" && name.trim().length < 2 ? "Indica tu nombre." : "",
+    name: mode === "create" ? personNameError(name) : "",
     email: !EMAIL_RE.test(trimmed)
       ? "Introduce un email válido."
       : mode === "signin" && !existing
@@ -449,11 +638,13 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
           ? "Ya hay una cuenta con este email."
           : "",
     password:
-      password.length < minPassword
-        ? `Mínimo ${minPassword} caracteres.`
-        : mode === "signin" && existing?.password && existing.password !== password
-          ? "La contraseña no coincide."
-          : "",
+      mode === "create"
+        ? newPasswordError(password)
+        : password.length < 4
+          ? "Introduce tu contraseña."
+          : existing?.password && existing.password !== password
+            ? "La contraseña no coincide."
+            : "",
   }
   const show = (key: keyof typeof errors) => (tried && errors[key]) || undefined
 
@@ -467,7 +658,10 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
     if (mode === "signin" && existing) onSignIn(existing)
-    if (mode === "create") onCreateAccount({ email: trimmed, name: name.trim(), password })
+    if (mode === "create") {
+      const created = onCreateAccount({ email: trimmed, name: name.trim(), password })
+      if (!created) setTried(true)
+    }
   }
 
   return (
@@ -514,8 +708,45 @@ function SignIn({ findAccount, onSignIn, onCreateAccount }: React.ComponentProps
 }
 
 /* ---------- Pedidos ---------- */
+const orderSearchBlob = (order: Order) => {
+  const date = new Date(order.date)
+  const monthName = date.toLocaleDateString("es-ES", { month: "long" })
+  const monthShort = date.toLocaleDateString("es-ES", { month: "short" }).replace(".", "")
+  const day = String(date.getDate())
+  const month = String(date.getMonth() + 1)
+  const year = String(date.getFullYear())
+  return [
+    order.number,
+    longDate(order.date),
+    monthName,
+    monthShort,
+    day,
+    month,
+    year,
+    `${day}/${month}`,
+    `${day}/${month}/${year}`,
+    orderStatus(order),
+    ...order.items.map((item) => `${item.name} ${item.origin ?? ""} ${item.kind ?? ""}`),
+  ]
+    .join(" ")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+}
+
 function Orders({ orders, onRepeatOrder, onShop, onPrepare }: React.ComponentProps<typeof AccountView> & { onPrepare: (lotId: string) => void }) {
   const [openNumber, setOpenNumber] = useState<string | null>(null)
+  const [query, setQuery] = useState("")
+  const filtered = useMemo(() => {
+    const raw = query.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")
+    if (!raw) return orders
+    const tokens = raw.split(/\s+/).filter(Boolean)
+    return orders.filter((order) => {
+      const blob = orderSearchBlob(order)
+      return tokens.every((token) => blob.includes(token))
+    })
+  }, [orders, query])
+
   if (!orders.length) {
     return (
       <div className="k-account-empty">
@@ -526,87 +757,230 @@ function Orders({ orders, onRepeatOrder, onShop, onPrepare }: React.ComponentPro
       </div>
     )
   }
+
   return (
-    <ul className="k-orders">
-      {orders.map((order) => {
-        const status = orderStatus(order)
-        const open = openNumber === order.number
-        const bags = order.items.reduce((n, i) => n + i.qty, 0)
-        return (
-          <li key={order.number} className="k-order">
-            <div className="k-order-row">
-              <div className="k-order-id">
-                <strong>Pedido {order.number}</strong>
-                <span>{longDate(order.date)}</span>
-              </div>
-              <div className="k-order-thumbs" aria-label={`${bags} ${bags === 1 ? "artículo" : "artículos"}`}>
-                {order.items.slice(0, 3).map((item) => (
-                  <CoffeeThumb key={item.key} item={item} />
-                ))}
-              </div>
-              <span className="k-order-total">{formatEur(order.total)}</span>
-              <span className={`k-order-status ${status === "En camino" ? "is-live" : ""}`}>{status}</span>
-              <div className="k-order-actions">
-                <button type="button" className="k-text-link" aria-expanded={open} onClick={() => setOpenNumber(open ? null : order.number)}>
-                  {open ? "— Ocultar" : "— Ver pedido"}
-                </button>
-                <button type="button" className="k-text-link" onClick={() => onRepeatOrder(order)}>
-                  — Repetir pedido
-                </button>
-              </div>
-            </div>
-            {open && (
-              <ul className="k-order-lines">
-                {order.items.map((item) => (
-                  <li key={item.key}>
-                    <span>
-                      {item.qty} × {item.name}
-                    </span>
-                    <small>{item.kind ? item.origin : `${sizeLabel(item.size)} · ${item.grind}`}</small>
-                    <span>{formatEur(item.unitPrice * item.qty)}</span>
-                    {isCoffee(item) ? (
-                      <button type="button" className="k-text-link" onClick={() => onPrepare(item.lotId)}>
-                        — Preparar
-                      </button>
-                    ) : (
-                      <span aria-hidden="true" />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        )
-      })}
-    </ul>
+    <div className="k-orders-wrap">
+      <div className="k-orders-toolbar">
+        <label className="k-orders-search">
+          <span className="k-co-label">Buscar pedidos</span>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Café, nº, mes o día…"
+            autoComplete="off"
+            enterKeyHint="search"
+          />
+        </label>
+        {query.trim() && (
+          <p className="k-orders-count" aria-live="polite">
+            {filtered.length === 0
+              ? "Ningún pedido coincide."
+              : `${filtered.length} ${filtered.length === 1 ? "pedido" : "pedidos"}`}
+          </p>
+        )}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="k-account-empty k-orders-empty">
+          <p className="k-prose">Prueba con el nombre de un café, el número del pedido o una fecha (marzo, 12, 2025…).</p>
+          <button type="button" className="k-text-link" onClick={() => setQuery("")}>
+            — Limpiar búsqueda
+          </button>
+        </div>
+      ) : (
+        <ul className="k-orders">
+          {filtered.map((order) => {
+            const status = orderStatus(order)
+            const open = openNumber === order.number
+            const bags = order.items.reduce((n, i) => n + i.qty, 0)
+            return (
+              <li key={order.number} className="k-order">
+                <div className="k-order-row">
+                  <div className="k-order-id">
+                    <strong>Pedido {order.number}</strong>
+                    <span>{longDate(order.date)}</span>
+                  </div>
+                  <div className="k-order-thumbs" aria-label={`${bags} ${bags === 1 ? "artículo" : "artículos"}`}>
+                    {order.items.slice(0, 3).map((item) => (
+                      <CoffeeThumb key={item.key} item={item} />
+                    ))}
+                  </div>
+                  <span className="k-order-total">{formatEur(order.total)}</span>
+                  <span className={`k-order-status ${status === "En camino" ? "is-live" : ""}`}>{status}</span>
+                  <div className="k-order-actions">
+                    <button type="button" className="k-text-link" aria-expanded={open} onClick={() => setOpenNumber(open ? null : order.number)}>
+                      {open ? "— Ocultar" : "— Ver pedido"}
+                    </button>
+                    <button type="button" className="k-text-link" onClick={() => onRepeatOrder(order)}>
+                      — Repetir pedido
+                    </button>
+                  </div>
+                </div>
+                {open && (
+                  <ul className="k-order-lines">
+                    {order.items.map((item) => (
+                      <li key={item.key}>
+                        <span>
+                          {item.qty} × {item.name}
+                        </span>
+                        <small>{item.kind ? item.origin : `${sizeLabel(item.size)} · ${item.grind}`}</small>
+                        <span>{formatEur(item.unitPrice * item.qty)}</span>
+                        {isCoffee(item) ? (
+                          <button type="button" className="k-text-link" onClick={() => onPrepare(item.lotId)}>
+                            — Preparar
+                          </button>
+                        ) : (
+                          <span aria-hidden="true" />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
   )
 }
 
-/* ---------- Suscripción ---------- */
-function Subscription({ activeSub, onSkipDate, onUpdateSubStatus, onCancelSub, onChangeCoffee }: React.ComponentProps<typeof AccountView>) {
-  const [confirming, setConfirming] = useState(false)
-  if (!activeSub) {
+/* ---------- Suscripción: lista en cuenta ---------- */
+function SubscriptionList({
+  subscriptions,
+  onChangeCoffee,
+  onLearnSubscription,
+  onOpenDetail,
+}: React.ComponentProps<typeof AccountView> & { onOpenDetail: (id: string) => void }) {
+  const [filter, setFilter] = useState<SubListFilter>("todas")
+  const filtered = filterSubscriptions(subscriptions, filter)
+
+  if (!subscriptions.length) {
     return (
       <div className="k-account-empty">
-        <p className="k-prose">No tienes ninguna suscripción activa. Café recién tostado a tu ritmo, con un 12 % menos.</p>
+        <p className="k-prose">No tienes ninguna suscripción. Café recién tostado a tu ritmo, con un 12 % menos.</p>
         <button type="button" className="k-text-link" onClick={onChangeCoffee}>
-          — Crear una suscripción
+          — Ver planes de suscripción
+        </button>
+        <button type="button" className="k-text-link" onClick={onLearnSubscription}>
+          — Cómo funciona y FAQ
         </button>
       </div>
     )
   }
-  const paused = activeSub.status === "Pausada"
-  const dates = shipmentDates(activeSub.cadenceWeeks, 8)
-  const next = dates.find((d) => !activeSub.skippedDates.includes(d))
-  const skipped = dates.filter((d) => activeSub.skippedDates.includes(d))
+
+  const statusLabel = (sub: ActiveSubscription) =>
+    sub.status === "Cancelada" ? "Cancelada" : sub.status === "Pausada" ? "En pausa" : "Activa"
 
   return (
     <div className="k-account-sub">
+      <p className="k-co-label">Mis suscripciones</p>
+      <div className="k-sub-filters" role="tablist" aria-label="Filtrar suscripciones">
+        {(
+          [
+            ["todas", "Todas"],
+            ["activas", "Activas"],
+            ["canceladas", "Canceladas"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={filter === id}
+            className={filter === id ? "is-on" : undefined}
+            onClick={() => setFilter(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {filtered.length === 0 ? (
+        <p className="k-prose k-sub-filter-empty">
+          {filter === "activas" ? "No tienes suscripciones activas." : "No hay suscripciones canceladas."}
+        </p>
+      ) : (
+        <ul className="k-sub-list" aria-label="Tus suscripciones">
+          {filtered.map((sub) => {
+            const cancelled = sub.status === "Cancelada"
+            const endsLabel = sub.endsOn ? formatSubEndDate(sub.endsOn) : ""
+            const ended = cancelled && sub.endsOn && new Date(`${sub.endsOn}T23:59:59`).getTime() < Date.now()
+            return (
+              <li key={sub.id}>
+                <div className="k-sub-list-main">
+                  <span className="k-sub-list-name">{sub.planName}</span>
+                  <small className={cancelled ? "is-cancelled" : undefined}>
+                    {statusLabel(sub)}
+                    {cancelled && endsLabel ? (ended ? ` · acabó el ${endsLabel}` : ` · hasta ${endsLabel}`) : ` · ${formatEur(sub.pricePerShipment)} / envío`}
+                  </small>
+                </div>
+                <button type="button" className="k-text-link" onClick={() => onOpenDetail(sub.id)}>
+                  — Ver suscripción
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="k-account-actions">
+        <button type="button" className="k-text-link" onClick={onChangeCoffee}>
+          — Ver planes de suscripción
+        </button>
+        <button type="button" className="k-text-link" onClick={onLearnSubscription}>
+          — Cómo funciona y FAQ
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Detalle de una suscripción (sin chrome de cuenta) ---------- */
+function SubscriptionDetail({
+  activeSub,
+  onBack,
+  onSkipDate,
+  onUpdateSubStatus,
+  onCancelSub,
+  onResumeSub,
+}: React.ComponentProps<typeof AccountView> & {
+  activeSub: NonNullable<React.ComponentProps<typeof AccountView>["activeSub"]>
+  onBack: () => void
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const cancelled = activeSub.status === "Cancelada"
+  const paused = activeSub.status === "Pausada"
+  const statusLabel = cancelled ? "Cancelada" : paused ? "En pausa" : "Activa"
+  const dates = shipmentDates(activeSub.cadenceWeeks, 8)
+  const next = dates.find((d) => !activeSub.skippedDates.includes(d))
+  const skipped = dates.filter((d) => activeSub.skippedDates.includes(d))
+  const endsLabel = activeSub.endsOn ? formatSubEndDate(activeSub.endsOn) : ""
+  const ended = cancelled && !!activeSub.endsOn && new Date(`${activeSub.endsOn}T23:59:59`).getTime() < Date.now()
+
+  return (
+    <div className="k-account-sub k-account-sub-only">
+      <button
+        type="button"
+        className="k-text-link k-subs-back"
+        onClick={() => {
+          setConfirming(false)
+          onBack()
+        }}
+      >
+        — Volver
+      </button>
+
+      <h1 className="k-view-title">{activeSub.planName}</h1>
+
+      {cancelled && endsLabel && (
+        <p className="k-sub-cancel-note" role="status">
+          {ended ? "Ha finalizado." : "Ha sido cancelada."}
+          <br />
+          {ended ? `Acabó el ${endsLabel}.` : `Se te acaba el ${endsLabel}.`}
+        </p>
+      )}
+
       <dl className="k-pairs">
-        <div>
-          <dt>Café</dt>
-          <dd>{activeSub.planName}</dd>
-        </div>
         <div>
           <dt>Formato</dt>
           <dd>
@@ -614,12 +988,22 @@ function Subscription({ activeSub, onSkipDate, onUpdateSubStatus, onCancelSub, o
           </dd>
         </div>
         <div>
-          <dt>Frecuencia</dt>
+          <dt>Envío</dt>
           <dd>{cadenceLabel(activeSub.cadenceWeeks)}</dd>
         </div>
         <div>
-          <dt>Próximo envío</dt>
-          <dd>{paused ? "En pausa" : next ? capitalize(next) : "—"}</dd>
+          <dt>Cobro</dt>
+          <dd>{billingLabel(activeSub.billingShipments ?? 1)}</dd>
+        </div>
+        <div>
+          <dt>Estado</dt>
+          <dd className={cancelled ? "is-cancelled" : undefined}>{statusLabel}</dd>
+        </div>
+        <div>
+          <dt>{cancelled ? "Fin del periodo" : "Próximo envío"}</dt>
+          <dd className={cancelled ? "is-cancelled" : undefined}>
+            {cancelled ? endsLabel || "—" : paused ? "En pausa" : next ? capitalize(next) : "—"}
+          </dd>
         </div>
         <div>
           <dt>Por envío</dt>
@@ -627,12 +1011,12 @@ function Subscription({ activeSub, onSkipDate, onUpdateSubStatus, onCancelSub, o
         </div>
       </dl>
 
-      {!paused && skipped.length > 0 && (
+      {!cancelled && !paused && skipped.length > 0 && (
         <ul className="k-subs-dates" aria-label="Envíos saltados">
           {skipped.map((d) => (
             <li key={d} className="is-skipped">
               <span>{d}</span>
-              <button type="button" className="k-text-link" onClick={() => onSkipDate(d)}>
+              <button type="button" className="k-text-link" onClick={() => onSkipDate(activeSub.id, d)}>
                 — Restaurar
               </button>
             </li>
@@ -642,14 +1026,16 @@ function Subscription({ activeSub, onSkipDate, onUpdateSubStatus, onCancelSub, o
 
       {confirming ? (
         <div className="k-account-confirm" role="alert">
-          <p className="k-prose">¿Cancelar la suscripción? Dejarás de tener el 12 % en tus compras.</p>
+          <p className="k-prose">
+            ¿Cancelar? El mes ya pagado sigue hasta el final del periodo; no se renovará el mes siguiente.
+          </p>
           <div className="k-account-actions">
             <button
               type="button"
               className="k-text-link"
               onClick={() => {
                 setConfirming(false)
-                onCancelSub()
+                onCancelSub(activeSub.id)
               }}
             >
               — Sí, cancelar
@@ -661,28 +1047,39 @@ function Subscription({ activeSub, onSkipDate, onUpdateSubStatus, onCancelSub, o
         </div>
       ) : (
         <div className="k-account-actions">
-          {!paused && next && (
-            <button type="button" className="k-text-link" onClick={() => onSkipDate(next)}>
-              — Saltar el próximo envío
+          {cancelled ? (
+            <button type="button" className="k-text-link" onClick={() => onResumeSub(activeSub.id)}>
+              — Reanudar
             </button>
+          ) : (
+            <>
+              {!paused && next && (
+                <button type="button" className="k-text-link" onClick={() => onSkipDate(activeSub.id, next)}>
+                  — Saltar el próximo envío
+                </button>
+              )}
+              <button type="button" className="k-text-link" onClick={() => onUpdateSubStatus(activeSub.id, paused ? "Activa" : "Pausada")}>
+                {paused ? "— Reactivar" : "— Pausar"}
+              </button>
+              <button type="button" className="k-text-link" onClick={() => setConfirming(true)}>
+                — Cancelar
+              </button>
+            </>
           )}
-          <button type="button" className="k-text-link" onClick={onChangeCoffee}>
-            — Cambiar café
-          </button>
-          <button type="button" className="k-text-link" onClick={() => onUpdateSubStatus(paused ? "Activa" : "Pausada")}>
-            {paused ? "— Reactivar" : "— Pausar"}
-          </button>
-          <button type="button" className="k-text-link" onClick={() => setConfirming(true)}>
-            — Cancelar
-          </button>
         </div>
       )}
     </div>
   )
 }
 
-/* ---------- Perfil de sabor ---------- */
-function Taste({ orders, ratings, onRate, onOpenLot, onShowPicks, onShop }: React.ComponentProps<typeof AccountView>) {
+/* ---------- Tu gusto (bloque dentro de Mis cafés) ---------- */
+function TasteSection({
+  orders,
+  ratings,
+  onRate,
+  onOpenLot,
+  onShowPicks,
+}: Pick<React.ComponentProps<typeof AccountView>, "orders" | "ratings" | "onRate" | "onOpenLot" | "onShowPicks">) {
   // Cafés probados: los de sus pedidos, del más reciente al más antiguo
   const tried: CoffeeLot[] = []
   orders.forEach((o) =>
@@ -691,67 +1088,156 @@ function Taste({ orders, ratings, onRate, onOpenLot, onShowPicks, onShop }: Reac
       if (lot && !tried.includes(lot)) tried.push(lot)
     })
   )
+  const pending = tried.filter((lot) => !ratings[lot.id])
+  const rated = tried.filter((lot) => ratings[lot.id])
   const profile = tasteProfile(ratings)
+
+  const rateRow = (lot: CoffeeLot) => {
+    const rating = ratings[lot.id]
+    return (
+      <li key={lot.id}>
+        <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
+        <div className="k-taste-info">
+          <button type="button" className="k-cart-name" onClick={() => onOpenLot(lot)}>
+            {lot.name}
+          </button>
+          <small>
+            {lot.process} · {lot.country} · {lot.notes.slice(0, 2).join(" · ")}
+          </small>
+        </div>
+        <div className="k-taste-rate" role="group" aria-label={`Valora ${lot.name}`}>
+          {(
+            [
+              ["like", "Me gustó"],
+              ["dislike", "No es para mí"],
+            ] as [Rating, string][]
+          ).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={rating === value} onClick={() => onRate(lot.id, rating === value ? null : value)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </li>
+    )
+  }
 
   if (!tried.length) {
     return (
-      <div className="k-account-empty">
-        <p className="k-prose">Cuando pruebes nuestros cafés podrás valorarlos aquí y te diremos qué buscar.</p>
-        <button type="button" className="k-text-link" onClick={onShop}>
-          — Ver los cafés
-        </button>
-      </div>
+      <section className="k-taste k-mine-taste" aria-labelledby="k-mine-taste">
+        <header className="k-taste-intro">
+          <h3 id="k-mine-taste" className="k-co-label">
+            Tu gusto
+          </h3>
+          <p className="k-mine-aside">Cuando pruebes un café de Kiln, valóralo aquí y te orientamos en la carta.</p>
+        </header>
+      </section>
     )
   }
 
   return (
-    <div className="k-taste">
-      <div className="k-taste-summary">
-        <p>{profile ? profile.summary : "Valora los cafés que has probado y te diremos qué buscar."}</p>
-        {profile && (
-          <button type="button" className="k-text-link" onClick={() => onShowPicks(profile.picks)}>
-            — Ver cafés para ti
-          </button>
+    <section className="k-taste k-mine-taste" aria-labelledby="k-mine-taste">
+      <header className="k-taste-intro">
+        <h3 id="k-mine-taste" className="k-co-label">
+          Tu gusto
+        </h3>
+        <p className="k-taste-promise">Valora lo que has probado y te orientamos.</p>
+      </header>
+
+      <div className="k-taste-summary" aria-live="polite">
+        {profile ? (
+          <>
+            <p>{profile.summary}</p>
+            <button type="button" className="k-btn-solid k-taste-cta" onClick={() => onShowPicks(profile.picks)}>
+              Ver cafés para ti
+            </button>
+          </>
+        ) : (
+          <p className="k-taste-nudge">Marca «Me gustó» en al menos un café para dibujar tu perfil.</p>
         )}
       </div>
-      <ul className="k-taste-list" aria-label="Cafés que has probado">
-        {tried.map((lot) => {
-          const rating = ratings[lot.id]
-          return (
-            <li key={lot.id}>
-              <CoffeeThumb item={{ name: lot.name, no: lot.no, origin: lot.origin, tone: lot.tone, size: "250g" }} />
-              <div className="k-taste-info">
-                <button type="button" className="k-cart-name" onClick={() => onOpenLot(lot)}>
-                  {lot.name}
-                </button>
-                <small>
-                  {lot.process} · {lot.country} · {lot.notes.join(" · ")}
-                </small>
-              </div>
-              <div className="k-taste-rate" role="group" aria-label={`Valora ${lot.name}`}>
-                {(
-                  [
-                    ["like", "Me gustó"],
-                    ["dislike", "No es para mí"],
-                  ] as [Rating, string][]
-                ).map(([value, label]) => (
-                  <button key={value} type="button" aria-pressed={rating === value} onClick={() => onRate(lot.id, rating === value ? null : value)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+
+      {pending.length > 0 && (
+        <div className="k-taste-block" aria-labelledby="k-taste-pending">
+          <h4 id="k-taste-pending" className="k-co-label">
+            Por valorar
+          </h4>
+          <ul className="k-taste-list">{pending.map(rateRow)}</ul>
+        </div>
+      )}
+
+      {rated.length > 0 && (
+        <div className="k-taste-block k-taste-rated" aria-labelledby="k-taste-rated">
+          <h4 id="k-taste-rated" className="k-co-label">
+            Ya valorados
+          </h4>
+          <ul className="k-taste-list">{rated.map(rateRow)}</ul>
+        </div>
+      )}
+
+      {profile && (pending.length > 0 || rated.length > 0) && (
+        <div className="k-taste-footer">
+          <button type="button" className="k-btn-solid k-taste-cta" onClick={() => onShowPicks(profile.picks)}>
+            Ver cafés para ti
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/* ---------- Contraseña con ojo para mostrar / ocultar ---------- */
+function PasswordField({
+  label,
+  value,
+  onChange,
+  error,
+  autoComplete = "current-password",
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  error?: string
+  autoComplete?: string
+}) {
+  const id = useId()
+  const [visible, setVisible] = useState(false)
+  return (
+    <div className={`k-field k-field-password ${error ? "is-error" : ""}`}>
+      <label htmlFor={id}>{label}</label>
+      <div className="k-field-password-row">
+        <input
+          id={id}
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-error` : undefined}
+        />
+        <button
+          type="button"
+          className="k-field-eye"
+          aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
+          aria-pressed={visible}
+          onClick={() => setVisible((v) => !v)}
+        >
+          {visible ? "Ocultar" : "Ver"}
+        </button>
+      </div>
+      {error && (
+        <p id={`${id}-error`} className="k-field-error">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
 
 /* ---------- Datos ---------- */
-function Details({ session, findAccount, onUpdateAccount, onSignOut, onNotify }: React.ComponentProps<typeof AccountView> & { session: Account }) {
+function Details({ session, findAccount, onUpdateAccount, onNotify }: React.ComponentProps<typeof AccountView> & { session: Account }) {
   const [name, setName] = useState(session.name)
   const [email, setEmail] = useState(session.email)
+  const [password, setPassword] = useState(session.password ?? "")
   const [address, setAddress] = useState(session.address?.address ?? "")
   const [postal, setPostal] = useState(session.address?.postal ?? "")
   const [city, setCity] = useState(session.address?.city ?? "")
@@ -760,10 +1246,12 @@ function Details({ session, findAccount, onUpdateAccount, onSignOut, onNotify }:
   const [tried, setTried] = useState(false)
 
   const trimmed = email.trim().toLowerCase()
-  const taken = trimmed !== session.email && !!findAccount(trimmed)
+  const emailTaken = trimmed !== session.email && !!findAccount(trimmed)
+  const passwordChanged = password !== (session.password ?? "")
   const errors = {
-    name: name.trim().length < 2 ? "Indica tu nombre." : "",
-    email: !EMAIL_RE.test(trimmed) ? "Introduce un email válido." : taken ? "Ya hay otra cuenta con este email." : "",
+    name: personNameError(name),
+    email: !EMAIL_RE.test(trimmed) ? "Introduce un email válido." : emailTaken ? "Ya hay otra cuenta con este email." : "",
+    password: passwordChanged ? newPasswordError(password) : "",
     postal: postal.trim() && !/^\d{5}$/.test(postal.trim()) ? "El código postal tiene 5 cifras." : "",
   }
   const show = (key: keyof typeof errors) => (tried && errors[key]) || undefined
@@ -773,41 +1261,248 @@ function Details({ session, findAccount, onUpdateAccount, onSignOut, onNotify }:
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
     const hasAddress = [address, postal, city, phone].some((v) => v.trim())
-    onUpdateAccount(session.email, {
+    const saved = onUpdateAccount(session.email, {
       ...session,
       name: name.trim(),
       email: trimmed,
+      password,
       grind,
       address: hasAddress
         ? { name: name.trim(), address: address.trim(), postal: postal.trim(), city: city.trim(), phone: phone.trim() }
         : undefined,
     })
+    if (saved === false) return
     setTried(false)
-    onNotify("Datos guardados.")
+    onNotify(passwordChanged ? "Contraseña y datos guardados." : "Datos guardados.")
   }
 
   return (
-    <form className="k-account-form k-account-details" onSubmit={save} noValidate>
-      <div className="k-co-fields">
-        <Field label="Nombre" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={show("name")} />
-        <Field label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={show("email")} />
-        <Field label="Dirección" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} />
-        <div className="k-co-row">
-          <Field label="Código postal" inputMode="numeric" autoComplete="postal-code" value={postal} onChange={(e) => setPostal(e.target.value)} error={show("postal")} />
-          <Field label="Ciudad" autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)} />
-        </div>
-        <Field label="Teléfono" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <div className="k-field k-field-select">
-          <span className="k-field-label">Molienda preferida</span>
-          <TextSelect label="Molienda preferida" value={grind} options={GRIND_OPTIONS.map((g) => ({ value: g.id, label: g.id }))} onChange={(v) => setGrind(v as GrindOption)} />
-        </div>
+    <div className="k-account-details-wrap">
+      <form className="k-account-form k-account-details" onSubmit={save} noValidate>
+        <section className="k-account-block" aria-labelledby="k-account-identity">
+          <div className="k-account-block-head">
+            <h2 id="k-account-identity">Cuenta</h2>
+            <p>Nombre, email y acceso.</p>
+          </div>
+          <div className="k-co-fields">
+            <Field label="Nombre" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={show("name")} />
+            <Field label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={show("email")} />
+            <PasswordField
+              label="Contraseña"
+              value={password}
+              onChange={setPassword}
+              error={show("password")}
+              autoComplete="new-password"
+            />
+          </div>
+        </section>
+
+        <section className="k-account-block" aria-labelledby="k-account-address">
+          <div className="k-account-block-head">
+            <h2 id="k-account-address">Dirección de envío</h2>
+            <p>La usamos en pedidos y suscripciones.</p>
+          </div>
+          <div className="k-co-fields">
+            <Field label="Dirección" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} />
+            <div className="k-co-row">
+              <Field label="Código postal" inputMode="numeric" autoComplete="postal-code" value={postal} onChange={(e) => setPostal(e.target.value)} error={show("postal")} />
+              <Field label="Ciudad" autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)} />
+            </div>
+            <Field label="Teléfono" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </div>
+        </section>
+
+        <section className="k-account-block" aria-labelledby="k-account-prefs">
+          <div className="k-account-block-head">
+            <h2 id="k-account-prefs">Preferencias</h2>
+            <p>Cómo te llega el café por defecto.</p>
+          </div>
+          <div className="k-co-fields">
+            <div className="k-field k-field-select">
+              <span className="k-field-label">Molienda preferida</span>
+              <TextSelect label="Molienda preferida" value={grind} options={GRIND_OPTIONS.map((g) => ({ value: g.id, label: g.id }))} onChange={(v) => setGrind(v as GrindOption)} />
+            </div>
+          </div>
+        </section>
+
+        <button type="submit" className="k-btn-solid">
+          Guardar cambios
+        </button>
+      </form>
+
+      <PaymentMethods session={session} onUpdateAccount={onUpdateAccount} onNotify={onNotify} />
+    </div>
+  )
+}
+
+/* ---------- Métodos de pago guardados ---------- */
+function PaymentMethods({
+  session,
+  onUpdateAccount,
+  onNotify,
+}: {
+  session: Account
+  onUpdateAccount: (previousEmail: string, account: Account) => boolean | void
+  onNotify: (message: string) => void
+}) {
+  const cards = accountCards(session)
+  const [mode, setMode] = useState<"list" | "add" | "edit">("list")
+  const [editing, setEditing] = useState<SavedCard | null>(null)
+  const [holder, setHolder] = useState("")
+  const [number, setNumber] = useState("")
+  const [exp, setExp] = useState("")
+  const [cvc, setCvc] = useState("")
+  const [tried, setTried] = useState(false)
+
+  const openAdd = () => {
+    setEditing(null)
+    setHolder("")
+    setNumber("")
+    setExp("")
+    setCvc("")
+    setTried(false)
+    setMode("add")
+  }
+
+  const openEdit = (card: SavedCard) => {
+    setEditing(card)
+    setHolder(card.holder)
+    setNumber("")
+    setExp(card.exp)
+    setCvc("")
+    setTried(false)
+    setMode("edit")
+  }
+
+  const cancelForm = () => {
+    setMode("list")
+    setEditing(null)
+    setTried(false)
+  }
+
+  const errors =
+    mode === "edit" && !number.replace(/\D/g, "")
+      ? {
+          ...cardFieldErrors("4242424242424242", exp, cvc || "123", holder),
+          number: "",
+          cvc: "",
+        }
+      : cardFieldErrors(number, exp, cvc, holder)
+
+  const persist = (next: Account, message: string) => {
+    const ok = onUpdateAccount(session.email, next)
+    if (ok === false) return
+    onNotify(message)
+    cancelForm()
+  }
+
+  const submitCard = (e: React.FormEvent) => {
+    e.preventDefault()
+    setTried(true)
+    if (Object.values(errors).some(Boolean)) return
+    if (mode === "edit" && editing) {
+      const digits = number.replace(/\D/g, "")
+      const card: SavedCard = digits
+        ? buildSavedCard(holder, number, exp, editing.id)
+        : { ...editing, holder: holder.trim(), exp }
+      persist(upsertAccountCard(session, card), "Tarjeta actualizada.")
+      return
+    }
+    persist(upsertAccountCard(session, buildSavedCard(holder, number, exp)), "Tarjeta guardada.")
+  }
+
+  const remove = (id: string) => {
+    persist(removeAccountCard(session, id), "Tarjeta eliminada.")
+  }
+
+  return (
+    <section className="k-account-payments" aria-labelledby="k-account-payments-title">
+      <div className="k-account-payments-head">
+        <h2 id="k-account-payments-title">Métodos de pago</h2>
+        <p>Tarjetas guardadas para suscripciones y pedidos.</p>
       </div>
-      <button type="submit" className="k-btn-solid">
-        Guardar
-      </button>
-      <button type="button" className="k-text-link" onClick={onSignOut}>
-        — Cerrar sesión
-      </button>
-    </form>
+
+      {mode === "list" ? (
+        <>
+          {cards.length === 0 ? (
+            <p className="k-account-payments-empty">Aún no tienes tarjetas guardadas.</p>
+          ) : (
+            <ul className="k-account-card-list">
+              {cards.map((card) => (
+                <li key={card.id}>
+                  <div>
+                    <strong>{cardLabel(card)}</strong>
+                    <span>
+                      {card.holder} · caduca {card.exp}
+                    </span>
+                  </div>
+                  <div className="k-account-card-actions">
+                    <button type="button" className="k-text-link" onClick={() => openEdit(card)}>
+                      Editar
+                    </button>
+                    <button type="button" className="k-text-link is-danger" onClick={() => remove(card.id)}>
+                      Eliminar
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="k-btn-solid k-account-add-card" onClick={openAdd}>
+            Añadir tarjeta
+          </button>
+        </>
+      ) : (
+        <form className="k-account-form k-account-card-form" onSubmit={submitCard} noValidate>
+          <p className="k-account-card-form-title">{mode === "edit" ? "Editar tarjeta" : "Añadir tarjeta"}</p>
+          <div className="k-co-fields">
+            <Field
+              label="Titular"
+              autoComplete="cc-name"
+              value={holder}
+              onChange={(e) => setHolder(e.target.value)}
+              error={tried ? errors.holder || undefined : undefined}
+            />
+            <Field
+              label={mode === "edit" ? "Número (dejar vacío para no cambiarlo)" : "Número de tarjeta"}
+              autoComplete="cc-number"
+              inputMode="numeric"
+              placeholder={mode === "edit" && editing ? `···· ${editing.last4}` : "0000 0000 0000 0000"}
+              value={number}
+              onChange={(e) => setNumber(formatCardNumber(e.target.value))}
+              error={tried ? errors.number || undefined : undefined}
+            />
+            <div className="k-co-row">
+              <Field
+                label="Caducidad"
+                autoComplete="cc-exp"
+                inputMode="numeric"
+                placeholder="MM/AA"
+                value={exp}
+                onChange={(e) => setExp(formatExp(e.target.value))}
+                error={tried ? errors.exp || undefined : undefined}
+              />
+              {mode === "add" && (
+                <Field
+                  label="CVC"
+                  autoComplete="cc-csc"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={cvc}
+                  onChange={(e) => setCvc(e.target.value.replace(/\D/g, ""))}
+                  error={tried ? errors.cvc || undefined : undefined}
+                />
+              )}
+            </div>
+          </div>
+          <button type="submit" className="k-btn-solid">
+            {mode === "edit" ? "Guardar cambios" : "Guardar tarjeta"}
+          </button>
+          <button type="button" className="k-text-link" onClick={cancelForm}>
+            — Cancelar
+          </button>
+        </form>
+      )}
+    </section>
   )
 }

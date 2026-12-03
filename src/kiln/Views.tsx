@@ -214,6 +214,11 @@ export function ShopView({
   }
 
   const filteredLots = COFFEE_LOTS.filter((l) => matches(l)).sort((a, b) => {
+    if (picks?.length) {
+      const ia = picks.indexOf(a.id)
+      const ib = picks.indexOf(b.id)
+      if (ia !== ib) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
+    }
     if (sortBy === "price-asc") return a.price250 - b.price250
     if (sortBy === "price-desc") return b.price250 - a.price250
     if (sortBy === "score") return parseFloat(b.score) - parseFloat(a.score)
@@ -236,20 +241,20 @@ export function ShopView({
     <section className="k-section-sm k-shop-view">
       <div className="k-container">
         <header className="k-shop-head">
-          <h1>Todos los cafés</h1>
-          {producer && (
+          <h1>{picks?.length ? "Cafés para ti" : producer ? `Cafés de ${producer.name}` : "Todos los cafés"}</h1>
+          {producer && !picks?.length && (
             <p className="k-shop-note">
-              Cafés de {producer.name}
+              Selección del productor
               <button type="button" className="k-text-link" onClick={onClearProducer}>
                 — Ver todos
               </button>
             </p>
           )}
-          {picks && (
+          {picks && picks.length > 0 && (
             <p className="k-shop-note">
-              Cafés para ti, según tu perfil de sabor
+              {picks.length} {picks.length === 1 ? "sugerencia" : "sugerencias"} según tu perfil de sabor
               <button type="button" className="k-text-link" onClick={onClearPicks}>
-                — Ver todos
+                — Ver toda la carta
               </button>
             </p>
           )}
