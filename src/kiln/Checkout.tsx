@@ -12,7 +12,16 @@ import { KilnPattern, KilnWordmark } from "./Brand"
    ========================================================================== */
 export type SavedAddress = { name: string; address: string; postal: string; city: string; phone: string }
 export type SavedPayment = { method: "card"; brand: string; last4: string; exp: string } | { method: "paypal" | "bizum" }
-export type Account = { email: string; name: string; password?: string; address?: SavedAddress; payment?: SavedPayment; grind?: GrindOption }
+export type SavedCard = { id: string; brand: string; last4: string; exp: string; holder: string }
+export type Account = {
+  email: string
+  name: string
+  password?: string
+  address?: SavedAddress
+  payment?: SavedPayment
+  payments?: SavedCard[]
+  grind?: GrindOption
+}
 export type DeliveryMethod = "shipping" | "pickup"
 
 export const DEMO_ACCOUNT: Account = {
@@ -20,6 +29,68 @@ export const DEMO_ACCOUNT: Account = {
   name: "Marc Soler",
   address: { name: "Marc Soler", address: "Calle de Hortaleza 48, 3º", postal: "28004", city: "Madrid", phone: "612 345 678" },
   payment: { method: "card", brand: "Visa", last4: "4242", exp: "09/28" },
+  payments: [{ id: "card-demo", brand: "Visa", last4: "4242", exp: "09/28", holder: "Marc Soler" }],
+}
+
+/** Tarjetas guardadas (migra el payment antiguo de una sola tarjeta). */
+export function accountCards(account: Account | null | undefined): SavedCard[] {
+  if (!account) return []
+  if (account.payments?.length) return account.payments
+  if (account.payment?.method === "card") {
+    return [{ id: "card-legacy", brand: account.payment.brand, last4: account.payment.last4, exp: account.payment.exp, holder: account.name }]
+  }
+  return []
+}
+
+export function cardLabel(card: SavedCard) {
+  return `${card.brand} ···· ${card.last4}`
+}
+
+/** Mantiene `payment` (checkout) alineado con la primera tarjeta de `payments`. */
+export function syncPrimaryPayment(account: Account): Account {
+  const cards = account.payments ?? []
+  const primary = cards[0]
+  if (primary) {
+    return {
+      ...account,
+      payments: cards,
+      payment: { method: "card", brand: primary.brand, last4: primary.last4, exp: primary.exp },
+    }
+  }
+  if (account.payment?.method === "card") {
+    const { payment: _drop, ...rest } = account
+    return { ...rest, payments: [] }
+  }
+  return { ...account, payments: cards }
+}
+
+export function upsertAccountCard(account: Account, card: SavedCard): Account {
+  const cards = accountCards(account)
+  const next = cards.some((c) => c.id === card.id) ? cards.map((c) => (c.id === card.id ? card : c)) : [...cards, card]
+  return syncPrimaryPayment({ ...account, payments: next })
+}
+
+export function removeAccountCard(account: Account, id: string): Account {
+  return syncPrimaryPayment({ ...account, payments: accountCards(account).filter((c) => c.id !== id) })
+}
+
+// Nombre de persona: letras (con acentos), espacios, apóstrofo o guion. Sin números.
+export function personNameError(name: string, emptyMessage = "Indica tu nombre."): string {
+  const trimmed = name.trim()
+  if (trimmed.length < 2) return emptyMessage
+  if (/\d/.test(trimmed) || !/^[\p{L}](?:[\p{L}\s'-]*[\p{L}])?$/u.test(trimmed)) {
+    return "El nombre solo puede contener letras."
+  }
+  return ""
+}
+
+// Contraseña al crear cuenta: 8+, mayúscula, número y carácter especial
+export function newPasswordError(password: string): string {
+  if (password.length < 8) return "Mínimo 8 caracteres."
+  if (!/[A-Z]/.test(password)) return "Incluye al menos una mayúscula."
+  if (!/[0-9]/.test(password)) return "Incluye al menos un número."
+  if (!/[^A-Za-z0-9]/.test(password)) return "Incluye al menos un carácter especial."
+  return ""
 }
 
 // Datos que devolvería la cartera (Apple Pay / Google Pay) a un invitado
@@ -412,7 +483,7 @@ type PlacedOrder = {
   shipDate: Date
 }
 
-const EMPTY_ADDRESS: SavedAddress = { name: "", address: "", postal: "", city: "", phone: "" }
+export const EMPTY_ADDRESS: SavedAddress = { name: "", address: "", postal: "", city: "", phone: "" }
 
 const nextBusinessDay = (from: Date) => {
   const d = new Date(from)
@@ -422,7 +493,7 @@ const nextBusinessDay = (from: Date) => {
 }
 const formatDay = (d: Date) => d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })
 
-const luhn = (digits: string) => {
+export const luhn = (digits: string) => {
   let sum = 0
   for (let i = 0; i < digits.length; i++) {
     let n = Number(digits[digits.length - 1 - i])
@@ -434,8 +505,20 @@ const luhn = (digits: string) => {
   }
   return sum % 10 === 0
 }
-const cardBrand = (digits: string) => (digits.startsWith("4") ? "Visa" : /^5[1-5]/.test(digits) ? "Mastercard" : /^3[47]/.test(digits) ? "Amex" : "Tarjeta")
-const validExp = (exp: string) => {
+/** Detecta marca por BIN (IIN). Mastercard incluye el rango 2221–2720. */
+export const cardBrand = (digits: string) => {
+  const d = digits.replace(/\D/g, "")
+  if (!d) return ""
+  if (d.startsWith("4")) return "Visa"
+  if (/^3[47]/.test(d)) return "Amex"
+  if (/^5[1-5]/.test(d)) return "Mastercard"
+  if (d.length >= 4) {
+    const bin4 = Number(d.slice(0, 4))
+    if (bin4 >= 2221 && bin4 <= 2720) return "Mastercard"
+  }
+  return ""
+}
+export const validExp = (exp: string) => {
   const m = /^(\d{2})\/(\d{2})$/.exec(exp)
   if (!m) return false
   const month = Number(m[1])
@@ -444,14 +527,41 @@ const validExp = (exp: string) => {
   const year = 2000 + Number(m[2])
   return year > now.getFullYear() || (year === now.getFullYear() && month >= now.getMonth() + 1)
 }
-const formatCardNumber = (v: string) =>
+export const formatCardNumber = (v: string) =>
   v
     .replace(/\D/g, "")
     .slice(0, 19)
     .replace(/(\d{4})(?=\d)/g, "$1 ")
-const formatExp = (v: string) => {
+export const formatExp = (v: string) => {
   const d = v.replace(/\D/g, "").slice(0, 4)
   return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d
+}
+export const cardFieldErrors = (number: string, exp: string, cvc: string, holder = "ok") => {
+  const digits = number.replace(/\D/g, "")
+  const brand = cardBrand(digits)
+  const numberError =
+    digits.length < 13 || !luhn(digits)
+      ? "Número de tarjeta no válido."
+      : !brand
+        ? "Solo Visa, Mastercard o Amex."
+        : ""
+  return {
+    holder: holder.trim().length < 2 ? "Indica el nombre del titular." : "",
+    number: numberError,
+    exp: validExp(exp) ? "" : "Fecha no válida (MM/AA).",
+    cvc: /^\d{3,4}$/.test(cvc) ? "" : "El CVC tiene 3 o 4 cifras.",
+  }
+}
+
+export function buildSavedCard(holder: string, number: string, exp: string, id?: string): SavedCard {
+  const digits = number.replace(/\D/g, "")
+  return {
+    id: id ?? `card-${Date.now()}`,
+    brand: cardBrand(digits) || "Tarjeta",
+    last4: digits.slice(-4),
+    exp,
+    holder: holder.trim(),
+  }
 }
 
 export function Field({
@@ -510,6 +620,8 @@ export function CheckoutView({
   onSignIn,
   onSignOut,
   onSaveAccount,
+  onSaveCard,
+  onUpdateAccount,
   onPlaceOrder,
   onEditCart,
   onShop,
@@ -527,6 +639,8 @@ export function CheckoutView({
   onSignIn: (account: Account) => void
   onSignOut: () => void
   onSaveAccount: (account: Account) => void
+  onSaveCard?: (card: SavedCard) => void
+  onUpdateAccount?: (account: Account) => void
   onPlaceOrder: (order: { number: string; items: CartItem[]; total: number; email: string; placedAt: Date }) => void
   onEditCart: () => void
   onShop: () => void
@@ -535,7 +649,8 @@ export function CheckoutView({
   isMember: boolean
 }) {
   // Con sesión y datos guardados se entra directamente a CONFIRMAR
-  const savedComplete = !!(session?.address && session?.payment)
+  const initialCards = accountCards(session)
+  const savedComplete = !!(session?.address && (session.payment || initialCards.length))
   const initialStep: Step = savedComplete ? "confirm" : session ? "address" : "id"
 
   const [step, setStep] = useState<Step>(initialStep)
@@ -545,10 +660,9 @@ export function CheckoutView({
   const [linkSent, setLinkSent] = useState<boolean>(false)
   const [address, setAddress] = useState<SavedAddress>(session?.address ?? { ...EMPTY_ADDRESS, name: session?.name ?? "" })
   const [payMethod, setPayMethod] = useState<SavedPayment["method"]>(session?.payment?.method ?? "card")
-  const [savedCard, setSavedCard] = useState<Extract<SavedPayment, { method: "card" }> | null>(
-    session?.payment?.method === "card" ? session.payment : null
-  )
-  const [card, setCard] = useState({ number: "", exp: "", cvc: "" })
+  const [cardChoice, setCardChoice] = useState<"new" | string>(initialCards[0]?.id ?? "new")
+  const [card, setCard] = useState({ holder: "", number: "", exp: "", cvc: "" })
+  const [saveCard, setSaveCard] = useState(true)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [tried, setTried] = useState<Partial<Record<Step, boolean>>>({})
   const [busy, setBusy] = useState<null | "pay" | "applepay" | "googlepay">(null)
@@ -558,6 +672,10 @@ export function CheckoutView({
   const [accountTried, setAccountTried] = useState<boolean>(false)
   const [accountCreated, setAccountCreated] = useState<boolean>(false)
   const timers = useRef<number[]>([])
+  const savedCards = accountCards(session)
+  const selectedSaved = savedCards.find((c) => c.id === cardChoice)
+  const usingNewCard = payMethod === "card" && (cardChoice === "new" || !selectedSaved)
+  const usingSavedCard = payMethod === "card" && !usingNewCard && !!selectedSaved
 
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), [])
 
@@ -582,7 +700,7 @@ export function CheckoutView({
   const existing = emailValid ? findAccount(trimmedEmail) : undefined
 
   const addressErrors = {
-    name: address.name.trim().length < 2 ? "Indica nombre y apellidos." : "",
+    name: personNameError(address.name, "Indica nombre y apellidos."),
     address: delivery === "shipping" && address.address.trim().length < 5 ? "Indica calle y número." : "",
     postal: delivery === "shipping" && !/^\d{5}$/.test(address.postal.trim()) ? "El código postal tiene 5 cifras." : "",
     city: delivery === "shipping" && address.city.trim().length < 2 ? "Indica la ciudad." : "",
@@ -591,18 +709,17 @@ export function CheckoutView({
   const addressValid = Object.values(addressErrors).every((e) => !e)
 
   const cardDigits = card.number.replace(/\D/g, "")
-  const cardErrors = {
-    number: cardDigits.length < 13 || !luhn(cardDigits) ? "Número de tarjeta no válido." : "",
-    exp: validExp(card.exp) ? "" : "Fecha no válida (MM/AA).",
-    cvc: /^\d{3,4}$/.test(card.cvc) ? "" : "El CVC tiene 3 o 4 cifras.",
-  }
-  const usingSavedCard = payMethod === "card" && !!savedCard
+  const cardErrors = cardFieldErrors(card.number, card.exp, card.cvc, card.holder)
   const paymentValid = payMethod !== "card" || usingSavedCard || Object.values(cardErrors).every((e) => !e)
 
   const paymentDetails = (): { label: string; saved: SavedPayment } => {
     if (payMethod === "paypal") return { label: "PayPal", saved: { method: "paypal" } }
     if (payMethod === "bizum") return { label: `Bizum · ${address.phone}`, saved: { method: "bizum" } }
-    const c = usingSavedCard && savedCard ? savedCard : { method: "card" as const, brand: cardBrand(cardDigits), last4: cardDigits.slice(-4), exp: card.exp }
+    if (usingSavedCard && selectedSaved) {
+      const c = { method: "card" as const, brand: selectedSaved.brand, last4: selectedSaved.last4, exp: selectedSaved.exp }
+      return { label: `${c.brand} ···· ${c.last4} · ${c.exp}`, saved: c }
+    }
+    const c = { method: "card" as const, brand: cardBrand(cardDigits) || "Tarjeta", last4: cardDigits.slice(-4), exp: card.exp }
     return { label: `${c.brand} ···· ${c.last4} · ${c.exp}`, saved: c }
   }
 
@@ -611,13 +728,13 @@ export function CheckoutView({
     onSignIn(account)
     setEmail(account.email)
     setAddress(account.address ?? { ...EMPTY_ADDRESS, name: account.name })
-    if (account.payment) {
-      setPayMethod(account.payment.method)
-      setSavedCard(account.payment.method === "card" ? account.payment : null)
-    }
+    const cards = accountCards(account)
+    if (account.payment) setPayMethod(account.payment.method)
+    setCardChoice(cards[0]?.id ?? "new")
+    setCard({ holder: "", number: "", exp: "", cvc: "" })
     setPassword("")
     setLinkSent(false)
-    if (account.address && account.payment) {
+    if (account.address && (account.payment || cards.length)) {
       setStep("confirm")
       setReached(stepIndex("confirm"))
       window.scrollTo({ top: 0, behavior: "smooth" })
@@ -688,10 +805,15 @@ export function CheckoutView({
     const details = paymentDetails()
     setBusy("pay")
     timers.current.push(
-      window.setTimeout(
-        () => finalize({ email: session?.email ?? trimmedEmail, address, paymentLabel: details.label, payment: details.saved }),
-        1100
-      )
+      window.setTimeout(() => {
+        if (usingNewCard && saveCard && session && onSaveCard) {
+          onSaveCard(buildSavedCard(card.holder || address.name, card.number, card.exp))
+        }
+        if (session && onUpdateAccount) {
+          onUpdateAccount({ ...session, address: delivery === "shipping" ? address : session.address, name: address.name || session.name })
+        }
+        finalize({ email: session?.email ?? trimmedEmail, address, paymentLabel: details.label, payment: details.saved })
+      }, 1100)
     )
   }
 
@@ -716,7 +838,10 @@ export function CheckoutView({
   const createAccount = (e: React.FormEvent) => {
     e.preventDefault()
     setAccountTried(true)
-    if (!placed || newPassword.length < 8) return
+    if (!placed) return
+    const passwordIssue = newPasswordError(newPassword)
+    const emailTaken = !!findAccount(placed.email)
+    if (passwordIssue || emailTaken) return
     const account: Account = {
       email: placed.email,
       name: placed.address.name,
@@ -855,7 +980,8 @@ export function CheckoutView({
               onSignOut()
               setEmail("")
               setAddress(EMPTY_ADDRESS)
-              setSavedCard(null)
+              setCardChoice("new")
+              setCard({ holder: "", number: "", exp: "", cvc: "" })
               setPayMethod("card")
               setReached(0)
             }}
@@ -1004,52 +1130,78 @@ export function CheckoutView({
           { value: "bizum", label: "Bizum", note: "Móvil" },
         ]}
       />
-      {payMethod === "card" &&
-        (usingSavedCard && savedCard ? (
-          <div className="k-co-saved">
-            <p className="k-co-text">
-              {savedCard.brand} ···· {savedCard.last4} · {savedCard.exp}
-            </p>
-            <button type="button" className="k-text-link" onClick={() => setSavedCard(null)}>
-              — Usar otra tarjeta
-            </button>
-          </div>
-        ) : (
-          <div className="k-co-fields">
-            <Field
-              label="Número de tarjeta"
-              autoComplete="cc-number"
-              inputMode="numeric"
-              placeholder="0000 0000 0000 0000"
-              value={card.number}
-              onChange={(e) => setCard((c) => ({ ...c, number: formatCardNumber(e.target.value) }))}
-              onBlur={touch("number")}
-              error={show("payment", "number", cardErrors.number)}
-            />
-            <div className="k-co-pair">
-              <Field
-                label="Caducidad"
-                autoComplete="cc-exp"
-                inputMode="numeric"
-                placeholder="MM/AA"
-                value={card.exp}
-                onChange={(e) => setCard((c) => ({ ...c, exp: formatExp(e.target.value) }))}
-                onBlur={touch("exp")}
-                error={show("payment", "exp", cardErrors.exp)}
-              />
-              <Field
-                label="CVC"
-                autoComplete="cc-csc"
-                inputMode="numeric"
-                maxLength={4}
-                value={card.cvc}
-                onChange={(e) => setCard((c) => ({ ...c, cvc: e.target.value.replace(/\D/g, "") }))}
-                onBlur={touch("cvc")}
-                error={show("payment", "cvc", cardErrors.cvc)}
-              />
+      {payMethod === "card" && (
+        <div className="k-subs-card-block">
+          {savedCards.length > 0 && (
+            <div className="k-rows k-subs-card-rows" role="radiogroup" aria-label="Tarjeta">
+              {savedCards.map((c) => (
+                <button key={c.id} type="button" role="radio" aria-checked={cardChoice === c.id} onClick={() => setCardChoice(c.id)}>
+                  <i aria-hidden="true">{cardChoice === c.id ? "●" : ""}</i>
+                  <span>{cardLabel(c)}</span>
+                  <small>
+                    {c.holder} · {c.exp}
+                  </small>
+                </button>
+              ))}
+              <button type="button" role="radio" aria-checked={cardChoice === "new"} onClick={() => setCardChoice("new")}>
+                <i aria-hidden="true">{cardChoice === "new" ? "●" : ""}</i>
+                <span>Nueva tarjeta</span>
+                <small>Introducir datos</small>
+              </button>
             </div>
-          </div>
-        ))}
+          )}
+          {usingNewCard && (
+            <div className="k-co-fields">
+              <Field
+                label="Titular"
+                autoComplete="cc-name"
+                value={card.holder}
+                onChange={(e) => setCard((c) => ({ ...c, holder: e.target.value }))}
+                onBlur={touch("holder")}
+                error={show("payment", "holder", cardErrors.holder)}
+              />
+              <Field
+                label="Número de tarjeta"
+                autoComplete="cc-number"
+                inputMode="numeric"
+                placeholder="0000 0000 0000 0000"
+                value={card.number}
+                onChange={(e) => setCard((c) => ({ ...c, number: formatCardNumber(e.target.value) }))}
+                onBlur={touch("number")}
+                error={show("payment", "number", cardErrors.number)}
+              />
+              <div className="k-co-pair">
+                <Field
+                  label="Caducidad"
+                  autoComplete="cc-exp"
+                  inputMode="numeric"
+                  placeholder="MM/AA"
+                  value={card.exp}
+                  onChange={(e) => setCard((c) => ({ ...c, exp: formatExp(e.target.value) }))}
+                  onBlur={touch("exp")}
+                  error={show("payment", "exp", cardErrors.exp)}
+                />
+                <Field
+                  label="CVC"
+                  autoComplete="cc-csc"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={card.cvc}
+                  onChange={(e) => setCard((c) => ({ ...c, cvc: e.target.value.replace(/\D/g, "") }))}
+                  onBlur={touch("cvc")}
+                  error={show("payment", "cvc", cardErrors.cvc)}
+                />
+              </div>
+              {session && onSaveCard && (
+                <label className="k-check">
+                  <input type="checkbox" checked={saveCard} onChange={(e) => setSaveCard(e.target.checked)} />
+                  <span>Guardar esta tarjeta en mi cuenta</span>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {payMethod === "paypal" && <p className="k-co-hint">Al pagar se abrirá PayPal para autorizar el cargo.</p>}
       {payMethod === "bizum" && <p className="k-co-hint">Recibirás la solicitud de pago en el {address.phone || "teléfono indicado"}.</p>}
       <button type="submit" className="k-btn-solid">
@@ -1125,7 +1277,13 @@ export function CheckoutView({
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              error={accountTried && newPassword.length < 8 ? "Mínimo 8 caracteres." : undefined}
+              error={
+                accountTried
+                  ? newPasswordError(newPassword) ||
+                    (findAccount(placed.email) ? "Ya hay una cuenta con este email." : "") ||
+                    undefined
+                  : undefined
+              }
             />
             <button type="submit" className="k-text-link">
               — Crear cuenta

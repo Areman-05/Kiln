@@ -62,12 +62,22 @@ export type ActiveSubscription = {
   size: BagSizeOption
   grind: GrindOption
   bagsPerShipment: number
+  /** Cada cuántas semanas llega un envío (2 / 4 / 8). */
   cadenceWeeks: number
+  /**
+   * Cobro: 1 = por envío (pay as you go);
+   * 3 / 6 / 12 = prepaid de N envíos (estilo Wendelboe / Workshop gift).
+   */
+  billingShipments: number
   roastPreference: string
-  status: "Activa" | "Pausada"
+  status: "Activa" | "Pausada" | "Cancelada"
   nextDeliveryDate: string
   skippedDates: string[]
   pricePerShipment: number
+  /** Importe cobrado al activar (1 envío o el bloque prepaid). */
+  chargeToday: number
+  /** Fin del periodo ya pagado (YYYY-MM-DD). Solo si status es Cancelada. */
+  endsOn?: string
 }
 
 export const formatEur = (val: number) =>
