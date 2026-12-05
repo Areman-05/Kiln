@@ -686,7 +686,7 @@ export default function KilnApp() {
           </span>
         </div>
         <div className="k-roast-bar-right">
-          <span>Envío 24 h gratis desde {formatEur(freeShippingThreshold)}</span>
+          <span>Envío 24–48 h gratis desde {formatEur(freeShippingThreshold)}</span>
           <span>·</span>
           <span>EUR (€) · ES</span>
         </div>
@@ -757,6 +757,7 @@ export default function KilnApp() {
                 () => openSubscriptions(),
               ],
               ["origin", "Origen", view === "origin", () => navigateWithTransition("origin")],
+              ["studio", "Historia", view === "studio", () => navigateWithTransition("studio")],
             ] as [string, string, boolean, () => void][]
           ).map(([id, label, active, go], index) => (
             <button
@@ -802,6 +803,30 @@ export default function KilnApp() {
             }}
           >
             Preparar
+          </button>
+          <button
+            type="button"
+            className={view === "visit" ? "active" : ""}
+            aria-current={view === "visit" ? "page" : undefined}
+            tabIndex={mobileMenuOpen ? 0 : -1}
+            onClick={() => {
+              setSearchModalOpen(false)
+              navigateWithTransition("visit")
+            }}
+          >
+            Visítanos
+          </button>
+          <button
+            type="button"
+            className={view === "wholesale" ? "active" : ""}
+            aria-current={view === "wholesale" ? "page" : undefined}
+            tabIndex={mobileMenuOpen ? 0 : -1}
+            onClick={() => {
+              setSearchModalOpen(false)
+              navigateWithTransition("wholesale")
+            }}
+          >
+            Profesionales
           </button>
         </div>
         <div className="k-side-secondary">
@@ -924,7 +949,9 @@ export default function KilnApp() {
           />
         )}
 
-        {view === "news" && <NewArrivalsView onSelectLot={openLotDetail} />}
+        {view === "news" && (
+          <NewArrivalsView onSelectLot={openLotDetail} onShop={() => navigateWithTransition("shop")} />
+        )}
 
         {view === "product" && (
           <ProductDetailView
@@ -939,7 +966,10 @@ export default function KilnApp() {
         )}
 
         {view === "origin" && (
-          <OriginView onViewCoffees={(producer) => navigateTo("shop", "Todos", { producer })} />
+          <OriginView
+            onViewCoffees={(producer) => navigateTo("shop", "Todos", { producer })}
+            onNavigate={navigateWithTransition}
+          />
         )}
 
         {view === "objects" && <ObjectsView onSelect={openObject} />}
@@ -1150,9 +1180,18 @@ export default function KilnApp() {
 
         {view === "returns" && <ReturnsView onNavigate={navigateWithTransition} />}
 
-        {view === "faq" && <FaqView />}
+        {view === "faq" && (
+          <FaqView
+            onNavigate={navigateWithTransition}
+            onOpenGifts={() => {
+              if (view !== "subscriptions") setSubsReturnTo(view)
+              setSubTab("gift")
+              navigateWithTransition("subscriptions")
+            }}
+          />
+        )}
 
-        {view === "contact" && <ContactView />}
+        {view === "contact" && <ContactView onNavigate={navigateWithTransition} />}
 
         {view === "checkout" && (
           <CheckoutView
