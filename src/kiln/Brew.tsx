@@ -201,15 +201,35 @@ export function buildRecipe(methodId: MethodId, lot: CoffeeLot): Recipe {
     grind = lot.recipe.grindClicks
     raw = parseLotSteps(lot)
   } else {
-    // Otro método: proporción y temperatura según el tueste
+    // Otro método: adaptar al carácter del café (dosis, ratio, temp, molienda)
     const filterRoast = lot.roast === "Filtro"
     const espressoRoast = lot.roast === "Espresso"
+    const coffeeRatio = lot.recipe.waterMl / Math.max(1, lot.recipe.doseG)
+    const doseScale = lot.recipe.doseG / 15
+    dose = Math.max(12, Math.round(method.dose * doseScale))
+
+    const roastRatioBias = filterRoast ? 0.3 : espressoRoast ? -0.7 : 0
+    const coffeeRatioBias = (coffeeRatio - 16) * 0.12
     const ratio =
       method.id === "espresso"
-        ? filterRoast ? 2.5 : espressoRoast ? 2 : method.ratio
-        : method.ratio + (filterRoast ? 0.3 : espressoRoast ? -0.7 : 0)
+        ? filterRoast
+          ? 2.5
+          : espressoRoast
+            ? 2
+            : method.ratio
+        : method.ratio + roastRatioBias + coffeeRatioBias
+
     water = method.unit === "g" ? Math.round(dose * ratio) : roundTo(dose * ratio, 5)
-    if (method.id !== "italiana") temp = method.temp + (filterRoast ? 1 : espressoRoast ? -2 : 0)
+
+    const roastTempBias = filterRoast ? 1 : espressoRoast ? -2 : 0
+    const coffeeTempBias = Math.round((lot.recipe.tempC - 93) * 0.5)
+    // Italiana también se ajusta (antes quedaba fija a 70 °C)
+    temp = method.temp + (method.id === "italiana" ? roastTempBias * 2 : roastTempBias) + coffeeTempBias
+
+    const grindHint =
+      lot.sensory.acidity >= 8 ? "un punto más gruesa" : lot.sensory.body >= 8 ? "un punto más fina" : null
+    grind = grindHint ? `${method.grind}; ${grindHint} para este café` : `${method.grind} · ${lot.roast.toLowerCase()}`
+
     raw = method.steps.map((s) => ({
       seconds: s.seconds,
       target: s.share === null ? null : s.share === 1 ? water : method.unit === "g" ? Math.round(water * s.share) : roundTo(water * s.share, 5),
