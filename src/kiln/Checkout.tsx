@@ -27,6 +27,7 @@ export type DeliveryMethod = "shipping" | "pickup"
 export const DEMO_ACCOUNT: Account = {
   email: "marc.soler@estudio22.cat",
   name: "Marc Soler",
+  password: "Kiln2024!",
   address: { name: "Marc Soler", address: "Calle de Hortaleza 48, 3º", postal: "28004", city: "Madrid", phone: "612 345 678" },
   payment: { method: "card", brand: "Visa", last4: "4242", exp: "09/28" },
   payments: [{ id: "card-demo", brand: "Visa", last4: "4242", exp: "09/28", holder: "Marc Soler" }],
@@ -106,7 +107,9 @@ export function loadAccounts(): Account[] {
   try {
     const stored = JSON.parse(window.localStorage.getItem(ACCOUNTS_KEY) ?? "[]")
     const list: Account[] = Array.isArray(stored) ? stored : []
-    return list.some((a) => a.email === DEMO_ACCOUNT.email) ? list : [DEMO_ACCOUNT, ...list]
+    if (!list.some((a) => a.email === DEMO_ACCOUNT.email)) return [DEMO_ACCOUNT, ...list]
+    // Mantiene datos guardados pero asegura la contraseña de la cuenta de prueba
+    return list.map((a) => (a.email === DEMO_ACCOUNT.email ? { ...DEMO_ACCOUNT, ...a, password: DEMO_ACCOUNT.password } : a))
   } catch {
     return [DEMO_ACCOUNT]
   }
@@ -895,7 +898,7 @@ export function CheckoutView({
       label: "Entrega",
       value:
         delivery === "pickup"
-          ? `Recogida en el estudio · ${address.name}`
+          ? `Recogida en Gràcia · ${address.name}`
           : [address.address, `${address.postal} ${address.city}`.trim()].filter(Boolean).join(", "),
     },
     { step: "payment", label: "Pago", value: paymentValid ? paymentDetails().label : "Pendiente" },
@@ -998,8 +1001,13 @@ export function CheckoutView({
             inputMode="email"
             value={email}
             onChange={(e) => {
-              setEmail(e.target.value)
+              const next = e.target.value
+              setEmail(next)
               setLinkSent(false)
+              // Si escribe el email de prueba, rellena también la contraseña
+              if (next.trim().toLowerCase() === DEMO_ACCOUNT.email && DEMO_ACCOUNT.password) {
+                setPassword(DEMO_ACCOUNT.password)
+              }
             }}
             onBlur={touch("email")}
             error={show("id", "email", emailValid ? "" : "Introduce un email válido.")}
@@ -1049,18 +1057,9 @@ export function CheckoutView({
             </>
           )}
 
-          {!existing && (
-            <button
-              type="button"
-              className="k-text-link is-muted"
-              onClick={() => {
-                setEmail(DEMO_ACCOUNT.email)
-                setTouched({})
-              }}
-            >
-              — Usar la cuenta de prueba
-            </button>
-          )}
+          <button type="button" className="k-text-link is-muted" onClick={() => enterWith(DEMO_ACCOUNT)}>
+            — Usar la cuenta de prueba
+          </button>
         </>
       )}
     </form>
@@ -1077,8 +1076,8 @@ export function CheckoutView({
         value={delivery}
         onChange={onDeliveryChange}
         options={[
-          { value: "shipping", label: "Envío 24 h", note: shippingFor("shipping") === 0 ? "Gratis" : formatEur(3.9) },
-          { value: "pickup", label: "Recogida en el estudio", note: "Gratis" },
+          { value: "shipping", label: "Envío 24–48 h", note: shippingFor("shipping") === 0 ? "Gratis" : formatEur(3.9) },
+          { value: "pickup", label: "Recogida en Gràcia", note: "Gratis · Verdi 48" },
         ]}
       />
       <div className="k-co-fields">
