@@ -5,6 +5,28 @@ import { createPortal } from "react-dom"
 import { OBJECTS, type KilnObject } from "./data"
 import { formatEur } from "./Components"
 
+/* Agrupación editorial: mesa / brew / guardar (Miller + Hick) */
+const OBJECT_GROUPS: { id: string; title: string; lead: string; ids: string[] }[] = [
+  {
+    id: "mesa",
+    title: "Mesa",
+    lead: "Piezas para servir y quedarse. Cerámica de colaboración, no stock genérico.",
+    ids: ["taza-ceramica", "taza-espresso"],
+  },
+  {
+    id: "brew",
+    title: "Preparar",
+    lead: "Lo que usamos en barra y recomendamos en casa: gotero, agua, peso y molienda.",
+    ids: ["gotero-ceramica", "jarra-vidrio", "balanza", "hervidor", "molinillo"],
+  },
+  {
+    id: "guardar",
+    title: "Guardar",
+    lead: "Proteger el café después del tueste: luz, aire y humedad fuera.",
+    ids: ["lata"],
+  },
+]
+
 /* Tarjeta de objeto: misma cuadrícula y estilo que las de café */
 export function ObjectCard({ obj, onSelect }: { obj: KilnObject; onSelect: (obj: KilnObject) => void }) {
   return (
@@ -29,20 +51,42 @@ export function ObjectCard({ obj, onSelect }: { obj: KilnObject; onSelect: (obj:
 }
 
 /* ==========================================================================
-   OBJETOS: listado a dos por fila, como Novedades
+   OBJETOS: curaduría + grupos (estilo Novedades / Workshop goods)
    ========================================================================== */
 export function ObjectsView({ onSelect }: { onSelect: (obj: KilnObject) => void }) {
   return (
-    <section className="k-section-sm k-shop-view k-news-view">
+    <section className="k-section-sm k-shop-view k-news-view k-objects-view">
       <div className="k-container">
-        <header className="k-shop-head">
-          <h1>Objetos</h1>
+        <header className="k-shop-head k-news-head">
+          <div className="k-news-intro">
+            <p className="k-co-label">Colección</p>
+            <h1>Objetos</h1>
+            <p className="k-news-lede">
+              Herramientas y piezas que usamos en Gràcia. Pocas referencias, elegidas para preparar, servir y guardar el café como en la barra.
+            </p>
+            <p className="k-news-meta">{OBJECTS.length} piezas · mesa, brew y guardar</p>
+          </div>
         </header>
-        <div className="k-catalog-grid is-editorial">
-          {OBJECTS.map((obj) => (
-            <ObjectCard key={obj.id} obj={obj} onSelect={onSelect} />
-          ))}
-        </div>
+
+        {OBJECT_GROUPS.map((group) => {
+          const items = group.ids.map((id) => OBJECTS.find((o) => o.id === id)).filter((o): o is KilnObject => !!o)
+          if (!items.length) return null
+          return (
+            <section key={group.id} className="k-objects-group" aria-labelledby={`k-objects-${group.id}`}>
+              <header className="k-objects-group-head">
+                <h2 id={`k-objects-${group.id}`} className="k-objects-group-title">
+                  {group.title}
+                </h2>
+                <p className="k-objects-group-lead">{group.lead}</p>
+              </header>
+              <div className="k-catalog-grid is-editorial">
+                {items.map((obj) => (
+                  <ObjectCard key={obj.id} obj={obj} onSelect={onSelect} />
+                ))}
+              </div>
+            </section>
+          )
+        })}
       </div>
     </section>
   )
@@ -143,7 +187,7 @@ export function ObjectDetailView({
           <button type="button" className={`k-pdp2-cta ${added ? "is-added" : ""}`} onClick={handleAdd} aria-live="polite">
             {addLabel}
           </button>
-          <p className="k-pdp2-note">Envío 24 h gratis desde 38 €</p>
+          <p className="k-pdp2-note">Envío 24–48 h gratis desde 38 €</p>
         </div>
       </div>
 
@@ -162,7 +206,7 @@ export function ObjectDetailView({
             {addLabel}
           </button>
         </div>,
-        document.body
+        document.body,
       )}
     </section>
   )

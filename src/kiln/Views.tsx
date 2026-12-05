@@ -79,10 +79,10 @@ export function HomeView({
   )
 }
 
-type SortKey = "no" | "price-asc" | "price-desc" | "score"
+/* Ordenar: patrón specialty — selección de la casa + precio. Sin sort por SCA. */
+type SortKey = "featured" | "price-asc" | "price-desc"
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: "no", label: "Colección" },
-  { value: "score", label: "Puntuación" },
+  { value: "featured", label: "Nuestra selección" },
   { value: "price-asc", label: "Precio: menor a mayor" },
   { value: "price-desc", label: "Precio: mayor a menor" },
 ]
@@ -93,34 +93,17 @@ function BodyPortal({ children }: { children: React.ReactNode }) {
   return createPortal(children, document.body)
 }
 
-type FilterKey = "uso" | "sabor" | "proceso" | "origen" | "coleccion" | "precio"
+type FilterKey = "tueste" | "origen" | "proceso" | "sabor" | "coleccion" | "precio"
 type FilterGroup = { key: FilterKey; label: string; options: { value: string; test: (lot: CoffeeLot) => boolean }[] }
 
 const unique = <T,>(values: T[]) => Array.from(new Set(values))
 
-/* Grupos de filtro: cada opción es una regla sobre los datos reales del café */
-const FILTER_GROUPS: FilterGroup[] = [
+/* Primarios: lo esencial (Blue Bottle / Workshop). El resto va en «Más». */
+const PRIMARY_FILTERS: FilterGroup[] = [
   {
-    key: "uso",
-    label: "Uso",
+    key: "tueste",
+    label: "Tueste",
     options: ["Filtro", "Espresso", "Omnitueste"].map((value) => ({ value, test: (l: CoffeeLot) => l.roast === value })),
-  },
-  {
-    key: "sabor",
-    label: "Sabor",
-    options: [
-      { value: "Floral", test: (l) => l.sensory.floral >= 8 },
-      { value: "Frutal", test: (l) => l.sensory.sweetness >= 8 && l.sensory.acidity >= 7 },
-      { value: "Intenso", test: (l) => l.sensory.body >= 8 },
-    ],
-  },
-  {
-    key: "proceso",
-    label: "Proceso",
-    options: ["Lavado", "Natural", "Honey / Semilavado", "Maceración carbónica", "Ensamblaje"].map((value) => ({
-      value,
-      test: (l: CoffeeLot) => l.process === value,
-    })),
   },
   {
     key: "origen",
@@ -128,8 +111,31 @@ const FILTER_GROUPS: FilterGroup[] = [
     options: unique(COFFEE_LOTS.map((l) => l.country)).map((value) => ({ value, test: (l: CoffeeLot) => l.country === value })),
   },
   {
+    key: "proceso",
+    label: "Proceso",
+    options: [
+      { value: "Lavado", test: (l) => l.process === "Lavado" },
+      { value: "Natural", test: (l) => l.process === "Natural" },
+      { value: "Honey", test: (l) => l.process === "Honey / Semilavado" },
+      { value: "Maceración", test: (l) => l.process === "Maceración carbónica" },
+      { value: "Ensamblaje", test: (l) => l.process === "Ensamblaje" },
+    ],
+  },
+]
+
+const MORE_FILTERS: FilterGroup[] = [
+  {
+    key: "sabor",
+    label: "Perfil",
+    options: [
+      { value: "Floral", test: (l) => l.sensory.floral >= 8 },
+      { value: "Frutal", test: (l) => l.sensory.sweetness >= 8 && l.sensory.acidity >= 7 },
+      { value: "Intenso", test: (l) => l.sensory.body >= 8 },
+    ],
+  },
+  {
     key: "coleccion",
-    label: "Colección",
+    label: "Gama",
     options: ["Cosecha Estacional", "Microlote", "Reserva Competición", "Casa & Espresso", "Formatos"].map((value) => ({
       value,
       test: (l: CoffeeLot) => l.category === value,
@@ -146,7 +152,10 @@ const FILTER_GROUPS: FilterGroup[] = [
   },
 ]
 
-const EMPTY_FILTERS: Record<FilterKey, string> = { uso: "", sabor: "", proceso: "", origen: "", coleccion: "", precio: "" }
+const FILTER_GROUPS = [...PRIMARY_FILTERS, ...MORE_FILTERS]
+const MORE_KEYS: FilterKey[] = MORE_FILTERS.map((g) => g.key)
+
+const EMPTY_FILTERS: Record<FilterKey, string> = { tueste: "", origen: "", proceso: "", sabor: "", coleccion: "", precio: "" }
 
 const initialFilters = (category: string): Record<FilterKey, string> => {
   const group = FILTER_GROUPS.find((g) => g.options.some((o) => o.value === category))
@@ -177,8 +186,10 @@ export function ShopView({
 }) {
   const [filters, setFilters] = useState<Record<FilterKey, string>>(() => initialFilters(initialCategory))
   const [searchQuery, setSearchQuery] = useState<string>("")
-  const [sortBy, setSortBy] = useState<SortKey>("no")
+  const [sortBy, setSortBy] = useState<SortKey>("featured")
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null)
+  const seededMore = MORE_KEYS.some((key) => initialFilters(initialCategory)[key])
+  const [moreOpen, setMoreOpen] = useState(seededMore)
   const dockRef = useRef<HTMLDivElement>(null)
 
   // Cierre de paneles con clic fuera o Escape
@@ -221,7 +232,7 @@ export function ShopView({
     }
     if (sortBy === "price-asc") return a.price250 - b.price250
     if (sortBy === "price-desc") return b.price250 - a.price250
-    if (sortBy === "score") return parseFloat(b.score) - parseFloat(a.score)
+    // Nuestra selección: orden curado de carta (nº de lote)
     return a.no.localeCompare(b.no)
   })
 
@@ -230,12 +241,44 @@ export function ShopView({
     COFFEE_LOTS.filter((l) => matches(l, group.key) && test(l)).length
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length + (searchQuery.trim() ? 1 : 0)
+  const moreActiveCount = MORE_KEYS.filter((key) => filters[key]).length + (searchQuery.trim() ? 1 : 0)
   const toggleFilter = (key: FilterKey, value: string) => setFilters((f) => ({ ...f, [key]: f[key] === value ? "" : value }))
   const resetFilters = () => {
     setFilters(EMPTY_FILTERS)
     setSearchQuery("")
   }
   const togglePanel = (next: "filter" | "sort") => setPanel((current) => (current === next ? null : next))
+
+  const renderFilterGroup = (group: FilterGroup) => {
+    const selected = filters[group.key]
+    const visible = group.options.filter((option) => {
+      const count = countFor(group, option.test)
+      return count > 0 || selected === option.value
+    })
+    if (!visible.length && !selected) return null
+    return (
+      <div key={group.key} className="k-dock-group" role="group" aria-labelledby={`k-dock-${group.key}`}>
+        <span id={`k-dock-${group.key}`}>{group.label}</span>
+        <div>
+          {selected && (
+            <button type="button" className="k-dock-clear" onClick={() => setFilters((f) => ({ ...f, [group.key]: "" }))}>
+              Quitar
+            </button>
+          )}
+          {visible.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={selected === option.value}
+              onClick={() => toggleFilter(group.key, option.value)}
+            >
+              {option.value}
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <section className="k-section-sm k-shop-view">
@@ -289,43 +332,36 @@ export function ShopView({
         <div className="k-dock" ref={dockRef}>
           {panel === "filter" && (
             <div id="k-dock-filter" className="k-dock-panel" role="dialog" aria-label="Filtrar">
-              {FILTER_GROUPS.map((group) => (
-                <div key={group.key} className="k-dock-group" role="group" aria-labelledby={`k-dock-${group.key}`}>
-                  <span id={`k-dock-${group.key}`}>{group.label}</span>
-                  <div>
-                    <button type="button" aria-pressed={!filters[group.key]} onClick={() => setFilters((f) => ({ ...f, [group.key]: "" }))}>
-                      Todos
-                    </button>
-                    {group.options.map((option) => {
-                      const count = countFor(group, option.test)
-                      const selected = filters[group.key] === option.value
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          aria-pressed={selected}
-                          disabled={count === 0 && !selected}
-                          onClick={() => toggleFilter(group.key, option.value)}
-                        >
-                          {option.value}
-                          <sup>{count}</sup>
-                        </button>
-                      )
-                    })}
+              <p className="k-dock-lead">Elige cómo quieres el café.</p>
+              {PRIMARY_FILTERS.map(renderFilterGroup)}
+
+              <div className="k-dock-more">
+                <button
+                  type="button"
+                  className="k-dock-more-toggle"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((open) => !open)}
+                >
+                  {moreOpen ? "— Menos" : "— Más opciones"}
+                  {!moreOpen && moreActiveCount > 0 && <span className="k-dock-count">[ {moreActiveCount} ]</span>}
+                </button>
+                {moreOpen && (
+                  <div className="k-dock-more-body">
+                    {MORE_FILTERS.map(renderFilterGroup)}
+                    <label className="k-dock-search">
+                      <span>Buscar</span>
+                      <input
+                        type="search"
+                        placeholder="Nombre o nota…"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                    </label>
                   </div>
-                </div>
-              ))}
+                )}
+              </div>
 
               <div className="k-dock-tools">
-                <label>
-                  <span>Buscar</span>
-                  <input
-                    type="search"
-                    placeholder="Nombre, nota, variedad"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                </label>
                 <span className="k-dock-results" aria-live="polite">
                   {filteredLots.length} {filteredLots.length === 1 ? "café" : "cafés"}
                 </span>
@@ -362,7 +398,7 @@ export function ShopView({
             </button>
             <button type="button" aria-expanded={panel === "sort"} aria-controls="k-dock-sort" onClick={() => togglePanel("sort")}>
               Ordenar
-              {sortBy !== "no" && <span className="k-dock-count">[ 1 ]</span>}
+              {sortBy !== "featured" && <span className="k-dock-count">[ 1 ]</span>}
             </button>
           </div>
         </div>
@@ -375,15 +411,34 @@ export function ShopView({
    3. VISTA DETALLE DE PRODUCTO (galería de bolsa + ficha técnica y compra)
    ========================================================================== */
 
-/* Novedades: los 6 primeros lotes de Cosecha Estacional, 2 por fila */
+/* Novedades: curaduría de temporada (aparte de Toda la carta), 2 por fila */
 const NEW_ARRIVALS = COFFEE_LOTS.filter((lot) => lot.category === "Cosecha Estacional").slice(0, 6)
 
-export function NewArrivalsView({ onSelectLot }: { onSelectLot: (lot: CoffeeLot) => void }) {
+export function NewArrivalsView({ onSelectLot, onShop }: { onSelectLot: (lot: CoffeeLot) => void; onShop?: () => void }) {
+  // Fecha de tueste más reciente del drop (criterio visible, sin filtros de catálogo)
+  const latestRoast = NEW_ARRIVALS.reduce((latest, lot) => {
+    const d = roastDateOf(lot)
+    return d > latest ? d : latest
+  }, roastDateOf(NEW_ARRIVALS[0]))
+  const roastWeek = latestRoast.toLocaleDateString("es-ES", { day: "numeric", month: "long" })
+
   return (
     <section className="k-section-sm k-shop-view k-news-view">
       <div className="k-container">
-        <header className="k-shop-head">
-          <h1>Novedades</h1>
+        <header className="k-shop-head k-news-head">
+          <div className="k-news-intro">
+            <p className="k-co-label">Temporada</p>
+            <h1>Novedades</h1>
+            <p className="k-news-lede">
+              Lo que acaba de entrar de cosecha estacional. Una selección corta, tostada esta semana — no el catálogo completo.
+            </p>
+            <p className="k-news-meta">Tostado a partir del {roastWeek} · {NEW_ARRIVALS.length} lotes</p>
+            {onShop && (
+              <button type="button" className="k-text-link" onClick={onShop}>
+                — Ver toda la carta
+              </button>
+            )}
+          </div>
         </header>
         <div className="k-catalog-grid is-editorial">
           {NEW_ARRIVALS.map((lot) => (
@@ -663,7 +718,7 @@ export function ProductDetailView({
               {addLabel}
             </button>
           )}
-          <p className="k-pdp2-note">Envío 24 h gratis desde 38 €</p>
+          <p className="k-pdp2-note">Envío 24–48 h gratis desde 38 €</p>
 
           <div className="k-pdp2-info">
             {infoBlocks.map((block) => {
