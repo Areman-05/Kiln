@@ -2782,9 +2782,8 @@ html,body{margin:0;padding:0;background:#050505}
 .kiln-shell .k-side-nav button{color:#fff}
 .kiln-shell .k-side-nav button:hover,.kiln-shell .k-side-nav button:focus-visible{color:#fff;opacity:.6;outline:none}
 .kiln-shell .k-side-nav button.active{color:#fff;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.3em}
-.k-side-secondary{display:flex;flex-wrap:wrap;gap:1.25rem 2rem;margin-top:1.75rem}
-.kiln-shell .k-side-secondary button{padding:.3rem 0;border:0;border-bottom:1px solid transparent;background:none;color:#fff;font:400 11px/1 var(--font-geo);cursor:pointer;transition:border-color .2s}
-.kiln-shell .k-side-secondary button:hover,.kiln-shell .k-side-secondary button:focus-visible,.kiln-shell .k-side-secondary button[aria-expanded="true"],.kiln-shell .k-side-secondary button.active{border-bottom-color:#fff;outline:none}
+.kiln-shell .k-side-account{padding:.3rem 0;border:0;border-bottom:1px solid transparent;background:none;color:#fff;font:400 13px/1 var(--font-geo);cursor:pointer;transition:border-color .2s,opacity .2s}
+.kiln-shell .k-side-account:hover,.kiln-shell .k-side-account:focus-visible,.kiln-shell .k-side-account.active{border-bottom-color:#fff;outline:none}
 
 /* Novedades / Objetos: misma cuadrícula 2 por fila */
 .kiln-shell.is-dark .k-shop-view .k-catalog-grid.is-editorial{grid-template-columns:repeat(2,1fr)}
@@ -2932,7 +2931,7 @@ html,body{margin:0;padding:0;background:#050505}
 .k-side-menu>:not(.k-side-pattern){position:relative}
 .kiln-shell .k-side-close{font:400 13px/1 var(--font-geo);letter-spacing:0}
 .kiln-shell .k-side-nav button{font:300 clamp(2rem,5vw,2.75rem)/1.1 var(--font-geo);letter-spacing:-.02em}
-.kiln-shell .k-side-secondary button{font:400 13px/1 var(--font-geo);letter-spacing:0}
+.kiln-shell .k-side-account{font:400 13px/1 var(--font-geo);letter-spacing:0}
 .k-side-search-field input{font:300 1.35rem/1.25 var(--font-geo)}
 .kiln-shell .k-side-search-field button{font:400 12px/1 var(--font-geo)}
 .k-side-search-results strong{font:400 15px/1.25 var(--font-geo)}
@@ -3159,18 +3158,21 @@ html,body{margin:0;padding:0;background:#050505}
 /* Café filtrado por productor */
 .k-shop-note{display:flex;align-items:baseline;gap:1.25rem;margin:0;color:var(--soft);font:400 14px/1.4 var(--font-geo)}
 
-/* Menú: secundarios en rejilla 2×2; Inicio / Buscar / Cuenta abajo */
+/* Menú: Cerrar · Cuenta; buscador fino; tipografía grande; secundarios 2×2 */
+.k-side-menu-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;height:auto;margin-bottom:1.35rem}
+.k-side-search{padding:0 0 1.35rem;margin:0 0 clamp(1.75rem,4vh,2.75rem);border-bottom:1px solid #1f1f1f}
+.k-side-search-field{padding-bottom:.65rem;border-bottom-color:#2a2a2a}
+.k-side-search-field input{font:300 1.05rem/1.25 var(--font-geo);color:#fff}
+.k-side-search-field input::placeholder{color:#4a4a4a}
+.k-side-nav{margin-top:0}
 .k-side-minor{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));column-gap:clamp(1.75rem,6vw,3rem);row-gap:1rem;margin-top:clamp(2rem,5vh,3rem);justify-content:start}
 .kiln-shell .k-side-minor button{justify-self:start;padding:.3rem 0;border:0;border-bottom:1px solid transparent;background:none;color:var(--soft);font:400 15px/1 var(--font-geo);text-align:left;cursor:pointer;transition:color .2s,border-color .2s}
 .kiln-shell .k-side-minor button:hover,.kiln-shell .k-side-minor button:focus-visible{color:#fff;outline:none}
 .kiln-shell .k-side-minor button.active{color:#fff;border-bottom-color:#fff}
-.k-side-secondary{display:flex;flex-wrap:wrap;gap:1.25rem 2rem;margin-top:1.5rem}
-.kiln-shell .k-side-secondary button.active{border-bottom-color:#fff}
-/* PC: utilidades junto al bloque, no pegadas al borde inferior del panel */
 @media(min-width:721px){
   .k-side-menu{justify-content:flex-start;padding-bottom:2.75rem}
+  .k-side-menu-head{margin-bottom:1.5rem}
   .k-side-minor{margin-top:2.25rem}
-  .k-side-secondary{margin-top:1.35rem;padding-top:1.35rem;border-top:1px solid #1f1f1f}
 }
 
 /* Footer: tres columnas + carta de temporada; "kiln" a todo el ancho */

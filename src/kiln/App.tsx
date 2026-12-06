@@ -275,11 +275,11 @@ export default function KilnApp() {
   // Alguna suscripción que aún cubre el periodo → 12 % en tienda
   const isMember = mySubscriptions.some((s) => subStillCovers(s))
 
-  // Buscador rápido (Cmd+K) y Asistente Sensorial
-  const [searchModalOpen, setSearchModalOpen] = useState<boolean>(false)
+  // Buscador del menú (Cmd+K enfoca el campo) y Asistente Sensorial
   const [quickQuery, setQuickQuery] = useState<string>("")
   const [searchIndex, setSearchIndex] = useState<number>(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const focusSearchOnOpen = useRef(false)
   const [matcherOpen, setMatcherOpen] = useState<boolean>(false)
   const [matcherBrew, setMatcherBrew] = useState<MatchBrew | null>(null)
   const [matcherFlavor, setMatcherFlavor] = useState<MatchFlavor | null>(null)
@@ -288,7 +288,7 @@ export default function KilnApp() {
   const [toast, setToast] = useState<{ message: string; undo?: () => void; leaving?: boolean } | null>(null)
   const toastTimers = useRef<number[]>([])
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
-  const overlayOpen = cartOpen || searchModalOpen || matcherOpen || mobileMenuOpen
+  const overlayOpen = cartOpen || matcherOpen || mobileMenuOpen
 
   useEffect(() => {
     if (!overlayOpen) return
@@ -300,10 +300,16 @@ export default function KilnApp() {
   }, [overlayOpen])
 
   useEffect(() => {
-    if (!searchModalOpen) return
+    if (!mobileMenuOpen) {
+      setQuickQuery("")
+      setSearchIndex(0)
+      return
+    }
+    if (!focusSearchOnOpen.current) return
+    focusSearchOnOpen.current = false
     setSearchIndex(0)
     window.requestAnimationFrame(() => searchInputRef.current?.focus())
-  }, [searchModalOpen])
+  }, [mobileMenuOpen])
 
   // Coloca cada ficha en su cabecera antes de que el navegador llegue a
   // mostrarla, incluso si el café se abrió desde el final del catálogo.
@@ -316,10 +322,10 @@ export default function KilnApp() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
+        focusSearchOnOpen.current = true
         setMobileMenuOpen(true)
-        setSearchModalOpen(true)
+        window.requestAnimationFrame(() => searchInputRef.current?.focus())
       } else if (e.key === "Escape") {
-        setSearchModalOpen(false)
         setMatcherOpen(false)
         setCartOpen(false)
         setMobileMenuOpen(false)
@@ -412,7 +418,6 @@ export default function KilnApp() {
         setShopPicks(options.picks ?? null)
         setView(target)
         setMobileMenuOpen(false)
-        setSearchModalOpen(false)
         setCartOpen(false)
       },
       null,
@@ -444,7 +449,6 @@ export default function KilnApp() {
         setLastLotId(lot.id)
         setView("product")
         setMobileMenuOpen(false)
-        setSearchModalOpen(false)
         setCartOpen(false)
       },
       visibleStage(`[data-lot-id="${lot.id}"] .k-lot-stage`),
@@ -458,7 +462,6 @@ export default function KilnApp() {
         setSelectedObject(obj)
         setView("object")
         setMobileMenuOpen(false)
-        setSearchModalOpen(false)
         setCartOpen(false)
       },
       visibleStage(`[data-object-id="${obj.id}"] .k-lot-stage`),
@@ -542,7 +545,6 @@ export default function KilnApp() {
         setSubTab("personal")
         setView("subscriptions")
         setMobileMenuOpen(false)
-        setSearchModalOpen(false)
         setCartOpen(false)
       },
       null,
@@ -727,7 +729,6 @@ export default function KilnApp() {
         className={`k-side-backdrop ${mobileMenuOpen ? "open" : ""}`}
         onClick={() => {
           setMobileMenuOpen(false)
-          setSearchModalOpen(false)
         }}
       />
       <aside id="k-side-menu" className={`k-side-menu ${mobileMenuOpen ? "open" : ""}`} aria-label="Menú principal" aria-hidden={!mobileMenuOpen}>
@@ -735,15 +736,85 @@ export default function KilnApp() {
           <button
             type="button"
             className="k-side-close"
-            onClick={() => {
-              setMobileMenuOpen(false)
-              setSearchModalOpen(false)
-            }}
+            onClick={() => setMobileMenuOpen(false)}
             tabIndex={mobileMenuOpen ? 0 : -1}
           >
             Cerrar
           </button>
+          <button
+            type="button"
+            className={`k-side-account${view === "account" ? " active" : ""}`}
+            aria-current={view === "account" ? "page" : undefined}
+            tabIndex={mobileMenuOpen ? 0 : -1}
+            onClick={() => {
+              setMobileMenuOpen(false)
+              setAccountEntryTab("orders")
+              navigateWithTransition("account")
+            }}
+          >
+            Cuenta
+          </button>
         </div>
+
+        <div className="k-side-search">
+          <div className="k-side-search-field">
+            <input
+              id="kiln-menu-search"
+              ref={searchInputRef}
+              type="search"
+              placeholder="Buscar café…"
+              value={quickQuery}
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onChange={(e) => {
+                setQuickQuery(e.target.value)
+                setSearchIndex(0)
+              }}
+              onKeyDown={(e) => {
+                if (!quickSearchResults.length) return
+                if (e.key === "ArrowDown") {
+                  e.preventDefault()
+                  setSearchIndex((i) => (i + 1) % quickSearchResults.length)
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault()
+                  setSearchIndex((i) => (i - 1 + quickSearchResults.length) % quickSearchResults.length)
+                } else if (e.key === "Enter") {
+                  e.preventDefault()
+                  setMobileMenuOpen(false)
+                  openLotDetail(quickSearchResults[searchIndex])
+                }
+              }}
+            />
+            {quickQuery && (
+              <button type="button" tabIndex={mobileMenuOpen ? 0 : -1} onClick={() => setQuickQuery("")}>
+                Limpiar
+              </button>
+            )}
+          </div>
+          {quickQuery.trim() && (quickSearchResults.length ? (
+            <div className="k-side-search-results" role="listbox" aria-label={`${quickSearchResults.length} resultados`}>
+              {quickSearchResults.map((lot, index) => (
+                <button
+                  key={lot.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === searchIndex}
+                  tabIndex={mobileMenuOpen ? 0 : -1}
+                  onMouseEnter={() => setSearchIndex(index)}
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    openLotDetail(lot)
+                  }}
+                >
+                  <strong>{lot.name}</strong>
+                  <small>{lot.origin} · {lot.process} · {lot.notes.slice(0, 2).join(" · ")}</small>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>No encontramos “{quickQuery}”. Prueba con otro origen o sabor.</p>
+          ))}
+        </div>
+
         <nav className="k-side-nav" aria-label="Secciones">
           {(
             [
@@ -769,7 +840,6 @@ export default function KilnApp() {
               tabIndex={mobileMenuOpen ? 0 : -1}
               onClick={() => {
                 setMobileMenuOpen(false)
-                setSearchModalOpen(false)
                 go()
               }}
             >
@@ -803,7 +873,6 @@ export default function KilnApp() {
               tabIndex={mobileMenuOpen ? 0 : -1}
               onClick={() => {
                 setMobileMenuOpen(false)
-                setSearchModalOpen(false)
                 go()
               }}
             >
@@ -811,97 +880,6 @@ export default function KilnApp() {
             </button>
           ))}
         </nav>
-        <div className="k-side-secondary">
-          <button
-            type="button"
-            className={view === "home" ? "active" : ""}
-            aria-current={view === "home" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setMobileMenuOpen(false)
-              setSearchModalOpen(false)
-              navigateWithTransition("home")
-            }}
-          >
-            Inicio
-          </button>
-          <button
-            type="button"
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            aria-expanded={searchModalOpen}
-            onClick={() => setSearchModalOpen((open) => !open)}
-          >
-            Buscar
-          </button>
-          <button
-            type="button"
-            className={view === "account" ? "active" : ""}
-            aria-current={view === "account" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setMobileMenuOpen(false)
-              setSearchModalOpen(false)
-              setAccountEntryTab("orders")
-              navigateWithTransition("account")
-            }}
-          >
-            Cuenta
-          </button>
-        </div>
-        {searchModalOpen && (
-          <div className="k-side-search">
-            <div className="k-side-search-field">
-              <input
-                id="kiln-menu-search"
-                ref={searchInputRef}
-                type="search"
-                placeholder="Buscar café…"
-                value={quickQuery}
-                onChange={(e) => {
-                  setQuickQuery(e.target.value)
-                  setSearchIndex(0)
-                }}
-                onKeyDown={(e) => {
-                  if (!quickSearchResults.length) return
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault()
-                    setSearchIndex((i) => (i + 1) % quickSearchResults.length)
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault()
-                    setSearchIndex((i) => (i - 1 + quickSearchResults.length) % quickSearchResults.length)
-                  } else if (e.key === "Enter") {
-                    e.preventDefault()
-                    setSearchModalOpen(false)
-                    openLotDetail(quickSearchResults[searchIndex])
-                  }
-                }}
-              />
-              {quickQuery && <button type="button" onClick={() => setQuickQuery("")}>Limpiar</button>}
-            </div>
-            {quickQuery.trim() && (quickSearchResults.length ? (
-              <div className="k-side-search-results" role="listbox" aria-label={`${quickSearchResults.length} resultados`}>
-                {quickSearchResults.map((lot, index) => (
-                  <button
-                    key={lot.id}
-                    type="button"
-                    role="option"
-                    aria-selected={index === searchIndex}
-                    onMouseEnter={() => setSearchIndex(index)}
-                    onClick={() => {
-                      setSearchModalOpen(false)
-                      openLotDetail(lot)
-                    }}
-                  >
-                    <strong>{lot.name}</strong>
-                    <small>{lot.origin} · {lot.process} · {lot.notes.slice(0, 2).join(" · ")}</small>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p>No encontramos “{quickQuery}”. Prueba con otro origen o sabor.</p>
-            ))}
-          </div>
-        )}
       </aside>
 
       {/* 3. CONTENIDO PRINCIPAL DE CADA VISTA */}
