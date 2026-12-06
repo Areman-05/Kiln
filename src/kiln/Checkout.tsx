@@ -103,6 +103,27 @@ const WALLET_CONTACT = {
 const ACCOUNTS_KEY = "kiln-accounts"
 export const SESSION_KEY = "kiln-session"
 
+/** Sesión de la pestaña: sobrevive al recargar, se borra al cerrar la pestaña. */
+export function loadSessionEmail(): string | null {
+  try {
+    const email = window.sessionStorage.getItem(SESSION_KEY)
+    return email?.trim().toLowerCase() || null
+  } catch {
+    return null
+  }
+}
+
+export function persistSessionEmail(email: string | null) {
+  try {
+    if (email) window.sessionStorage.setItem(SESSION_KEY, email)
+    else window.sessionStorage.removeItem(SESSION_KEY)
+    // Limpia restos de una versión anterior que usaba localStorage
+    window.localStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
 export function loadAccounts(): Account[] {
   try {
     const stored = JSON.parse(window.localStorage.getItem(ACCOUNTS_KEY) ?? "[]")
