@@ -21,19 +21,18 @@ import {
 } from "./Checkout"
 import { BAG_SIZES, COFFEE_LOTS, GRIND_OPTIONS, type BagSizeOption, type GrindOption } from "./data"
 import { formatEur, type ActiveSubscription, type SubTab } from "./Components"
+import { billingLabel, cadenceLabel, shipmentDates, sizeLabel } from "./subLabels"
 
 /* ==========================================================================
    Suscripciones y Regalos (estilo editorial, sin cajas)
    ========================================================================== */
 const SUB_DISCOUNT = 0.88 // 12 % menos que en tienda (suscriptor)
 const HOUSE_PRICE = 19.5 // Selección del tostador: precio de referencia por 250 g
-// Envío = ritmo de consumo (como Wendelboe / Workshop). El cobro va aparte.
 const CADENCES = [
   { weeks: 2, label: "Cada 2 semanas", note: "Consumo alto" },
   { weeks: 4, label: "Cada mes", note: "El ritmo habitual" },
   { weeks: 8, label: "Cada 2 meses", note: "Consumo suave" },
 ]
-// Pago: por envío o prepaid de N envíos (más descuento si adelantas)
 const BILLING_PLANS = [
   { shipments: 1, label: "Por envío", note: "Se cobra en cada envío", extraOff: 0 },
   { shipments: 3, label: "3 envíos", note: "Pagas ahora · −5 % extra", extraOff: 0.05 },
@@ -41,37 +40,18 @@ const BILLING_PLANS = [
   { shipments: 12, label: "12 envíos", note: "Pagas ahora · −12 % extra", extraOff: 0.12 },
 ]
 
-export const formatSubEndDate = (isoDay: string) =>
-  new Date(`${isoDay}T12:00:00`).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })
 const GROUND_OPTIONS = GRIND_OPTIONS.filter((g) => g.id !== "En grano")
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const round2 = (n: number) => Math.round(n * 100) / 100
-export const sizeLabel = (size: BagSizeOption) => BAG_SIZES.find((s) => s.id === size)?.label ?? size
-export const cadenceLabel = (weeks: number) => CADENCES.find((c) => c.weeks === weeks)?.label ?? `Cada ${weeks} semanas`
-export const billingLabel = (shipments: number) =>
-  BILLING_PLANS.find((b) => b.shipments === shipments)?.label ?? (shipments <= 1 ? "Por envío" : `${shipments} envíos`)
-export const subUnitPrice = (shopPrice: number, billingShipments: number) => {
+const subUnitPrice = (shopPrice: number, billingShipments: number) => {
   const plan = BILLING_PLANS.find((b) => b.shipments === billingShipments) ?? BILLING_PLANS[0]
   return round2(shopPrice * SUB_DISCOUNT * (1 - plan.extraOff))
 }
-export const subChargeToday = (shopPrice: number, billingShipments: number) => {
+const subChargeToday = (shopPrice: number, billingShipments: number) => {
   const unit = subUnitPrice(shopPrice, billingShipments)
-  const n = Math.max(1, billingShipments)
-  return round2(unit * n)
+  return round2(unit * Math.max(1, billingShipments))
 }
-// «50 €» si es entero, «51,48 €» si no
 const formatPrice = (n: number) => (Number.isInteger(n) ? `${n} €` : formatEur(n))
-
-// Próximos envíos: martes de tueste, separados por la frecuencia elegida
-export const shipmentDates = (everyWeeks: number, count: number) => {
-  const first = new Date()
-  first.setDate(first.getDate() + ((9 - first.getDay()) % 7 || 7))
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(first)
-    d.setDate(first.getDate() + i * everyWeeks * 7)
-    return d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })
-  })
-}
 
 /* Opciones en línea: la elegida en blanco subrayada, el resto en gris */
 function InlineOptions<T extends string | number>({
@@ -1006,7 +986,7 @@ function GiftCardPreview({ title, amount, to, message }: { title: string; amount
 
 function GiftVisual({ kind }: { kind: GiftKind }) {
   if (kind === "card") return <GiftCardPreview title="Tarjeta regalo" amount="50 €" to="" message="" />
-  if (kind === "box") return <img src={BOX_PHOTO} alt="Caja de temporada con tres bolsas de café" loading="lazy" />
+  if (kind === "box") return <img src={BOX_PHOTO} alt="Caja de temporada con tres bolsas de café" loading="lazy" decoding="async" />
   const lot = COFFEE_LOTS[0]
   return (
     <span className="k-gift-stage">
