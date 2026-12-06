@@ -52,7 +52,7 @@ export function HomeView({
   return (
     <div className="k-home-v2">
       <button type="button" className="k-media-link k-home-v2-hero" onClick={onOpenSeason}>
-        <img src={PHOTOS.homeSeason} alt="Sombras de hojas de palmera sobre un muro" />
+        <img src={PHOTOS.homeSeason} alt="Sombras de hojas de palmera sobre un muro" fetchPriority="high" decoding="async" />
         <span className="k-media-label">
           <small>Temporada</small>
           <span className="k-media-title">Nueva colección</span>
@@ -70,7 +70,7 @@ export function HomeView({
       <div className="k-home-v2-grid">
         {tiles.map((tile) => (
           <button key={tile.label} type="button" className="k-media-link" onClick={tile.onClick}>
-            <img src={tile.image} alt={tile.alt} loading="lazy" />
+            <img src={tile.image} alt={tile.alt} loading="lazy" decoding="async" />
             <span className="k-media-label"><span className="k-media-title">{tile.label}</span></span>
           </button>
         ))}
@@ -165,9 +165,6 @@ const initialFilters = (category: string): Record<FilterKey, string> => {
 export function ShopView({
   initialCategory = "Todos",
   onSelectLot,
-  onQuickAdd,
-  comparedIds,
-  onToggleCompare,
   producer = null,
   onClearProducer,
   picks = null,
@@ -179,10 +176,6 @@ export function ShopView({
   onClearPicks?: () => void
   initialCategory?: string
   onSelectLot: (lot: CoffeeLot) => void
-  onQuickAdd: (lot: CoffeeLot, size: BagSizeOption, grind: GrindOption) => void
-  comparedIds: string[]
-  onToggleCompare: (id: string) => void
-  onOpenMatcher: () => void
 }) {
   const [filters, setFilters] = useState<Record<FilterKey, string>>(() => initialFilters(initialCategory))
   const [searchQuery, setSearchQuery] = useState<string>("")
@@ -315,14 +308,7 @@ export function ShopView({
         ) : (
           <div className="k-catalog-grid">
             {filteredLots.map((lot) => (
-              <LotCard
-                key={lot.id}
-                lot={lot}
-                onSelectLot={onSelectLot}
-                onQuickAdd={onQuickAdd}
-                isCompared={comparedIds.includes(lot.id)}
-                onToggleCompare={onToggleCompare}
-              />
+              <LotCard key={lot.id} lot={lot} onSelectLot={onSelectLot} />
             ))}
           </div>
         )}
@@ -442,7 +428,7 @@ export function NewArrivalsView({ onSelectLot, onShop }: { onSelectLot: (lot: Co
         </header>
         <div className="k-catalog-grid is-editorial">
           {NEW_ARRIVALS.map((lot) => (
-            <LotCard key={lot.id} lot={lot} onSelectLot={onSelectLot} onQuickAdd={() => {}} isCompared={false} onToggleCompare={() => {}} />
+            <LotCard key={lot.id} lot={lot} onSelectLot={onSelectLot} photoContext="news" />
           ))}
         </div>
       </div>
@@ -748,14 +734,7 @@ export function ProductDetailView({
         <h2>Otros cafés</h2>
         <div className="k-catalog-grid">
           {relatedLots.map((r) => (
-            <LotCard
-              key={r.id}
-              lot={r}
-              onSelectLot={onSelectLot}
-              onQuickAdd={(l, s, g) => onAddToCart(l, s, g)}
-              isCompared={false}
-              onToggleCompare={() => {}}
-            />
+            <LotCard key={r.id} lot={r} onSelectLot={onSelectLot} />
           ))}
         </div>
       </div>
