@@ -7,6 +7,7 @@ import {
   BAG_SIZES,
   COFFEE_LOTS,
   OBJECTS,
+  PRODUCERS,
   stockOf,
   type KilnObject,
   type Producer,
@@ -146,6 +147,84 @@ const playFirstEnter = async () => {
   veil.style.opacity = "1"
   await waitForMainReady()
   await revealFromVeil()
+}
+
+const normalizeSearch = (value: string) =>
+  value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+
+/** Secciones y ayudas del sitio (además de café, objetos y productores). */
+const SITE_PAGES: {
+  id: string
+  title: string
+  meta: string
+  keywords: string
+  view: ViewName
+  gift?: boolean
+}[] = [
+  { id: "home", title: "Inicio", meta: "Sección", keywords: "inicio home portada", view: "home" },
+  { id: "news", title: "Novedades", meta: "Sección", keywords: "novedades temporada nuevos lotes", view: "news" },
+  { id: "shop", title: "Café", meta: "Sección", keywords: "cafe carta tienda comprar granos", view: "shop" },
+  { id: "objects", title: "Objetos", meta: "Sección", keywords: "objetos accesorios utensilios", view: "objects" },
+  {
+    id: "subscriptions",
+    title: "Suscripciones",
+    meta: "Sección",
+    keywords: "suscripcion cafe mensual entrega",
+    view: "subscriptions",
+  },
+  {
+    id: "gifts",
+    title: "Regalos",
+    meta: "Sección",
+    keywords: "regalo gift tarjeta presente",
+    view: "subscriptions",
+    gift: true,
+  },
+  { id: "origin", title: "Origen", meta: "Sección", keywords: "origen finca productores", view: "origin" },
+  { id: "studio", title: "Historia", meta: "Sección", keywords: "historia kiln estudio marca", view: "studio" },
+  { id: "brew", title: "Preparar", meta: "Sección", keywords: "preparar receta brew metodo", view: "brew" },
+  { id: "visit", title: "Visítanos", meta: "Sección", keywords: "visitar gracia tienda local barcelona", view: "visit" },
+  {
+    id: "wholesale",
+    title: "Profesionales",
+    meta: "Sección",
+    keywords: "profesionales horeca mayorista wholesale",
+    view: "wholesale",
+  },
+  { id: "account", title: "Cuenta", meta: "Sección", keywords: "cuenta perfil pedidos mis cafes", view: "account" },
+  { id: "shipping", title: "Envíos", meta: "Ayuda", keywords: "envios entrega shipping portes", view: "shipping" },
+  { id: "returns", title: "Devoluciones", meta: "Ayuda", keywords: "devoluciones cambio return", view: "returns" },
+  {
+    id: "faq",
+    title: "Preguntas frecuentes",
+    meta: "Ayuda",
+    keywords: "faq preguntas frecuentes ayuda",
+    view: "faq",
+  },
+  { id: "contact", title: "Contacto", meta: "Ayuda", keywords: "contacto email escribir", view: "contact" },
+]
+
+type SearchHit =
+  | { kind: "lot"; key: string; title: string; meta: string; score: number; lot: CoffeeLot }
+  | { kind: "object"; key: string; title: string; meta: string; score: number; obj: KilnObject }
+  | { kind: "producer"; key: string; title: string; meta: string; score: number; producer: Producer }
+  | {
+      kind: "page"
+      key: string
+      title: string
+      meta: string
+      score: number
+      view: ViewName
+      gift?: boolean
+    }
+
+const scoreMatch = (q: string, title: string, haystack: string) => {
+  const t = normalizeSearch(title)
+  const h = normalizeSearch(haystack)
+  if (!h.includes(q)) return 0
+  if (t.startsWith(q)) return 3
+  if (t.includes(q)) return 2
+  return 1
 }
 
 /* Test de la home: preparación y gusto → un café disponible de la carta */
@@ -672,18 +751,102 @@ export default function KilnApp() {
   }
 
   const quickSearchResults = useMemo(() => {
-    const normalize = (value: string) =>
-      value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-    const q = normalize(quickQuery.trim())
-    if (!q) return []
-    return COFFEE_LOTS.filter((lot) =>
-      normalize(
-        `${lot.name} ${lot.origin} ${lot.country} ${lot.region} ${lot.notes.join(" ")} ${lot.variety} ${lot.process} ${lot.roast}`
-      ).includes(q)
-    )
-      .sort((a, b) => Number(normalize(b.name).startsWith(q)) - Number(normalize(a.name).startsWith(q)))
-      .slice(0, 10)
+    const q = normalizeSearch(quickQuery.trim())
+    if (!q) return [] as SearchHit[]
+    const hits: SearchHit[] = []
+
+    for (const lot of COFFEE_LOTS) {
+      const score = scoreMatch(
+        q,
+        lot.name,
+        `${lot.name} ${lot.origin} ${lot.country} ${lot.region} ${lot.notes.join(" ")} ${lot.variety} ${lot.process} ${lot.roast} cafe`
+      )
+      if (score)
+        hits.push({
+          kind: "lot",
+          key: `lot-${lot.id}`,
+          title: lot.name,
+          meta: `Café · ${lot.origin} · ${lot.process}`,
+          score,
+          lot,
+        })
+    }
+
+    for (const obj of OBJECTS) {
+      const score = scoreMatch(
+        q,
+        obj.name,
+        `${obj.name} ${obj.collab ?? ""} ${obj.material} ${obj.origin} ${obj.text} objeto`
+      )
+      if (score)
+        hits.push({
+          kind: "object",
+          key: `obj-${obj.id}`,
+          title: obj.name,
+          meta: `Objeto · ${formatEur(obj.price)} · ${obj.material}`,
+          score,
+          obj,
+        })
+    }
+
+    for (const producer of PRODUCERS) {
+      const score = scoreMatch(
+        q,
+        producer.name,
+        `${producer.name} ${producer.country} ${producer.region} ${producer.text} origen finca`
+      )
+      if (score)
+        hits.push({
+          kind: "producer",
+          key: `prod-${producer.id}`,
+          title: producer.name,
+          meta: `Origen · ${producer.region}, ${producer.country}`,
+          score,
+          producer,
+        })
+    }
+
+    for (const page of SITE_PAGES) {
+      const score = scoreMatch(q, page.title, `${page.title} ${page.keywords} ${page.meta}`)
+      if (score)
+        hits.push({
+          kind: "page",
+          key: `page-${page.id}`,
+          title: page.title,
+          meta: page.meta,
+          score,
+          view: page.view,
+          gift: page.gift,
+        })
+    }
+
+    return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "es")).slice(0, 12)
   }, [quickQuery])
+
+  const openSearchHit = (hit: SearchHit) => {
+    setMobileMenuOpen(false)
+    if (hit.kind === "lot") {
+      openLotDetail(hit.lot)
+      return
+    }
+    if (hit.kind === "object") {
+      openObject(hit.obj)
+      return
+    }
+    if (hit.kind === "producer") {
+      navigateTo("origin", "Todos", { anchor: `productor-${hit.producer.id}` })
+      return
+    }
+    if (hit.gift) {
+      if (view !== "subscriptions") setSubsReturnTo(view)
+      setSubTab("gift")
+      navigateWithTransition("subscriptions")
+      return
+    }
+    if (hit.view === "account") setAccountEntryTab("orders")
+    if (hit.view === "subscriptions") openSubscriptions()
+    else navigateWithTransition(hit.view)
+  }
 
   return (
     <div
@@ -762,7 +925,7 @@ export default function KilnApp() {
               id="kiln-menu-search"
               ref={searchInputRef}
               type="search"
-              placeholder="Buscar café…"
+              placeholder="Buscar en Kiln…"
               value={quickQuery}
               tabIndex={mobileMenuOpen ? 0 : -1}
               onChange={(e) => {
@@ -779,8 +942,7 @@ export default function KilnApp() {
                   setSearchIndex((i) => (i - 1 + quickSearchResults.length) % quickSearchResults.length)
                 } else if (e.key === "Enter") {
                   e.preventDefault()
-                  setMobileMenuOpen(false)
-                  openLotDetail(quickSearchResults[searchIndex])
+                  openSearchHit(quickSearchResults[searchIndex])
                 }
               }}
             />
@@ -792,26 +954,23 @@ export default function KilnApp() {
           </div>
           {quickQuery.trim() && (quickSearchResults.length ? (
             <div className="k-side-search-results" role="listbox" aria-label={`${quickSearchResults.length} resultados`}>
-              {quickSearchResults.map((lot, index) => (
+              {quickSearchResults.map((hit, index) => (
                 <button
-                  key={lot.id}
+                  key={hit.key}
                   type="button"
                   role="option"
                   aria-selected={index === searchIndex}
                   tabIndex={mobileMenuOpen ? 0 : -1}
                   onMouseEnter={() => setSearchIndex(index)}
-                  onClick={() => {
-                    setMobileMenuOpen(false)
-                    openLotDetail(lot)
-                  }}
+                  onClick={() => openSearchHit(hit)}
                 >
-                  <strong>{lot.name}</strong>
-                  <small>{lot.origin} · {lot.process} · {lot.notes.slice(0, 2).join(" · ")}</small>
+                  <strong>{hit.title}</strong>
+                  <small>{hit.meta}</small>
                 </button>
               ))}
             </div>
           ) : (
-            <p>No encontramos “{quickQuery}”. Prueba con otro origen o sabor.</p>
+            <p>No encontramos “{quickQuery}”. Prueba un café, objeto, sección o ayuda.</p>
           ))}
         </div>
 
