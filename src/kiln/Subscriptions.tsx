@@ -100,7 +100,7 @@ export function SubscriptionsView({
   activeTab: SubTab
   initialGiftKind?: GiftKind
   onBack?: () => void
-  onSaveSub: (sub: ActiveSubscription) => void
+  onSaveSub: (sub: ActiveSubscription, email?: string) => void
   onAddGift: (gift: GiftLine) => void
   session?: Account | null
   findAccount?: (email: string) => Account | undefined
@@ -262,7 +262,7 @@ function SubscriptionConfigurator({
   onSaveCard,
 }: {
   onBack?: () => void
-  onSaveSub: (sub: ActiveSubscription) => void
+  onSaveSub: (sub: ActiveSubscription, email?: string) => void
   session?: Account | null
   findAccount?: (email: string) => Account | undefined
   onSignIn?: (account: Account) => void
@@ -283,6 +283,7 @@ function SubscriptionConfigurator({
   const [reached, setReached] = useState(0)
   const [payMethod, setPayMethod] = useState<"card" | "paypal" | "bizum">("card")
   const [paying, setPaying] = useState(false)
+  const [accountGateOpen, setAccountGateOpen] = useState(false)
   const saved = accountCards(session)
   const [cardChoice, setCardChoice] = useState<"new" | string>(() => saved[0]?.id ?? "new")
   const [card, setCard] = useState({ holder: "", number: "", exp: "", cvc: "" })
@@ -340,7 +341,7 @@ function SubscriptionConfigurator({
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
-  const goPay = () => {
+  const enterCheckout = () => {
     const cards = accountCards(session)
     setCardChoice(cards[0]?.id ?? "new")
     setCard({ holder: "", number: "", exp: "", cvc: "" })
@@ -357,6 +358,15 @@ function SubscriptionConfigurator({
     setReached(subStepIndex(start))
     setPhase("checkout")
     window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  const goPay = () => {
+    // Sin sesión: primero explicamos que hace falta cuenta (crear o entrar en el siguiente paso)
+    if (!session) {
+      setAccountGateOpen(true)
+      return
+    }
+    enterCheckout()
   }
 
   const goConfig = () => {
@@ -407,7 +417,8 @@ function SubscriptionConfigurator({
 
   const subscribe = () => {
     if (paying) return
-    if (!session) {
+    const accountEmail = (session?.email ?? trimmedEmail).trim().toLowerCase()
+    if (!session || !accountEmail) {
       goCheckoutStep("id")
       return
     }
@@ -427,21 +438,24 @@ function SubscriptionConfigurator({
         onSaveCard(buildSavedCard(card.holder, card.number, card.exp))
       }
       if (onUpdateAccount) onUpdateAccount({ ...session, name: address.name.trim(), address })
-      onSaveSub({
-        id: `SUB-${Math.floor(1000 + Math.random() * 9000)}`,
-        planName,
-        size,
-        grind: finalGrind,
-        bagsPerShipment: 1,
-        cadenceWeeks: cadence,
-        billingShipments: billing,
-        roastPreference: lot ? lot.notes.join(", ") : "Rotativo",
-        status: "Activa",
-        nextDeliveryDate: firstShip,
-        skippedDates: [],
-        pricePerShipment,
-        chargeToday,
-      })
+      onSaveSub(
+        {
+          id: `SUB-${Math.floor(1000 + Math.random() * 9000)}`,
+          planName,
+          size,
+          grind: finalGrind,
+          bagsPerShipment: 1,
+          cadenceWeeks: cadence,
+          billingShipments: billing,
+          roastPreference: lot ? lot.notes.join(", ") : "Rotativo",
+          status: "Activa",
+          nextDeliveryDate: firstShip,
+          skippedDates: [],
+          pricePerShipment,
+          chargeToday,
+        },
+        accountEmail,
+      )
       setPaying(false)
       setPhase("config")
     }, 900)
@@ -950,6 +964,39 @@ function SubscriptionConfigurator({
       </div>
 
       <SubscriptionGuide />
+
+      <div
+        className={`k-backdrop ${accountGateOpen ? "open" : ""}`}
+        onClick={() => setAccountGateOpen(false)}
+      />
+      <div
+        className={`k-modal-center k-account-gate ${accountGateOpen ? "open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="k-account-gate-title"
+        aria-hidden={!accountGateOpen}
+      >
+        <div className="k-account-gate-head">
+          <h2 id="k-account-gate-title">Necesitas una cuenta</h2>
+          <button type="button" className="k-text-link" onClick={() => setAccountGateOpen(false)}>
+            Cerrar
+          </button>
+        </div>
+        <p className="k-prose">
+          La suscripción se guarda en tu cuenta Kiln para pausarla, cambiar el café o ver el próximo envío.
+          En el siguiente paso puedes <strong>crear una cuenta</strong> o <strong>entrar</strong> si ya tienes una.
+        </p>
+        <button
+          type="button"
+          className="k-btn-solid"
+          onClick={() => {
+            setAccountGateOpen(false)
+            enterCheckout()
+          }}
+        >
+          Continuar
+        </button>
+      </div>
     </section>
   )
 }

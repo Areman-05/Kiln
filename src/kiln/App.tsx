@@ -366,7 +366,7 @@ const MATCH_BREWS: [MatchBrew, string][] = [
 ]
 const MATCH_FLAVORS: [MatchFlavor, string][] = [
   ["floral", "Floral"],
-  ["fruta", "Fruta"],
+  ["fruta", "Frutal"],
   ["cacao", "Cacao"],
 ]
 const CACAO_RE = /cacao|chocolate|caramelo|avellana|almendra|toffee|nuez|melaza|praliné/i
@@ -379,7 +379,11 @@ const PROCESS_NOUN: Record<CoffeeLot["process"], string> = {
   "Maceración carbónica": "proceso carbónico",
   Ensamblaje: "ensamblaje",
 }
-const BREW_NOUN: Record<MatchBrew, string> = { filtro: "el filtro", espresso: "el espresso", prensa: "la prensa" }
+const BREW_NOUN: Record<MatchBrew, string> = {
+  filtro: "el filtro",
+  espresso: "el espresso",
+  prensa: "la prensa",
+}
 
 function matchCoffee(brew: MatchBrew, flavor: MatchFlavor) {
   const roastFit = (lot: CoffeeLot) =>
@@ -394,8 +398,11 @@ function matchCoffee(brew: MatchBrew, flavor: MatchFlavor) {
     if (flavor === "cacao") return lot.notes.filter((n) => CACAO_RE.test(n)).length * 3 + body * 0.6 - acidity * 0.4
     return (lot.notes.some((n) => FRUIT_RE.test(n)) ? 5 : 0) + acidity * 0.5 + sweetness * 0.3 - floral * 0.2
   }
+  const score = (lot: CoffeeLot) => roastFit(lot) * 3 + tasteFit(lot)
   const pool = COFFEE_LOTS.filter((l) => l.category !== "Formatos" && stockOf(l) !== "soldout")
-  const lot = pool.reduce((best, l) => (roastFit(l) * 3 + tasteFit(l) > roastFit(best) * 3 + tasteFit(best) ? l : best), pool[0])
+  const ranked = [...pool].sort((a, b) => score(b) - score(a))
+  const lot = ranked[0]
+  const alts = ranked.slice(1, 3)
   const process = PROCESS_NOUN[lot.process]
   // La frase cita primero las notas que responden a lo elegido
   const re = flavor === "floral" ? FLORAL_RE : flavor === "cacao" ? CACAO_RE : FRUIT_RE
@@ -403,9 +410,9 @@ function matchCoffee(brew: MatchBrew, flavor: MatchFlavor) {
   const tasting = `${notes[0].toLowerCase()} y ${notes[1].toLowerCase()} en taza`
   const why =
     flavor === "cacao"
-      ? `Te encaja por el cuerpo de este ${process} y ${BREW_NOUN[brew]}: ${tasting}.`
-      : `Te encaja por el ${process} ${flavor === "floral" ? "floral" : "frutal"} y ${BREW_NOUN[brew]}: ${tasting}.`
-  return { lot, why }
+      ? `Te proponemos este ${process} para ${BREW_NOUN[brew]}: ${tasting}.`
+      : `Te proponemos este ${process} ${flavor === "floral" ? "floral" : "frutal"} para ${BREW_NOUN[brew]}: ${tasting}.`
+  return { lot, why, alts }
 }
 
 export default function KilnApp() {
@@ -470,12 +477,14 @@ export default function KilnApp() {
       }),
     }))
   }
-  const addSubscription = (sub: ActiveSubscription) => {
-    if (!sessionEmail) return
+  const addSubscription = (sub: ActiveSubscription, email = sessionEmail) => {
+    const target = email?.trim().toLowerCase()
+    if (!target) return false
     setSubsByEmail((prev) => {
-      const list = prev[sessionEmail] ?? []
-      return { ...prev, [sessionEmail]: [{ ...sub, status: "Activa" as const, endsOn: undefined }, ...list] }
+      const list = prev[target] ?? []
+      return { ...prev, [target]: [{ ...sub, status: "Activa" as const, endsOn: undefined }, ...list] }
     })
+    return true
   }
   useEffect(() => {
     if (sessionEmail !== DEMO_ACCOUNT.email) return
@@ -839,7 +848,7 @@ export default function KilnApp() {
       : 3.9
   const cartTotal = cartSubtotal + shippingCost
 
-  // Test de la home: un solo café de la carta cuando las dos respuestas están elegidas
+  // Test de la home: lote principal + alternativas cuando hay dos respuestas
   const matcherPick = useMemo(
     () => (matcherBrew && matcherFlavor ? matchCoffee(matcherBrew, matcherFlavor) : null),
     [matcherBrew, matcherFlavor]
@@ -954,7 +963,12 @@ export default function KilnApp() {
           setMobileMenuOpen(false)
         }}
       />
-      <aside id="k-side-menu" className={`k-side-menu ${mobileMenuOpen ? "open" : ""}`} aria-label="Menú principal" aria-hidden={!mobileMenuOpen}>
+      <aside
+        id="k-side-menu"
+        className={`k-side-menu ${mobileMenuOpen ? "open" : ""} ${quickQuery.trim() ? "is-searching" : ""}`}
+        aria-label="Menú principal"
+        aria-hidden={!mobileMenuOpen}
+      >
         <div className="k-side-menu-head">
           <button
             type="button"
@@ -964,141 +978,162 @@ export default function KilnApp() {
           >
             Cerrar
           </button>
-          <button
-            type="button"
-            className={`k-side-account${view === "account" ? " active" : ""}`}
-            aria-current={view === "account" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setMobileMenuOpen(false)
-              setAccountEntryTab("orders")
-              navigateWithTransition("account")
-            }}
-          >
-            Cuenta
-          </button>
         </div>
 
-        <div className="k-side-search">
-          <div className="k-side-search-field">
-            <input
-              id="kiln-menu-search"
-              ref={searchInputRef}
-              type="search"
-              placeholder="Buscar en Kiln…"
-              value={quickQuery}
-              tabIndex={mobileMenuOpen ? 0 : -1}
-              onChange={(e) => {
-                setQuickQuery(e.target.value)
-                setSearchIndex(0)
-              }}
-              onKeyDown={(e) => {
-                if (!quickSearchResults.length) return
-                if (e.key === "ArrowDown") {
-                  e.preventDefault()
-                  setSearchIndex((i) => (i + 1) % quickSearchResults.length)
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault()
-                  setSearchIndex((i) => (i - 1 + quickSearchResults.length) % quickSearchResults.length)
-                } else if (e.key === "Enter") {
-                  e.preventDefault()
-                  openSearchHit(quickSearchResults[searchIndex])
-                }
-              }}
-            />
-            {quickQuery && (
-              <button type="button" tabIndex={mobileMenuOpen ? 0 : -1} onClick={() => setQuickQuery("")}>
-                Limpiar
-              </button>
-            )}
-          </div>
-          {quickQuery.trim() && (quickSearchResults.length ? (
-            <div className="k-side-search-results" role="listbox" aria-label={`${quickSearchResults.length} resultados`}>
-              {quickSearchResults.map((hit, index) => (
-                <button
-                  key={hit.key}
-                  type="button"
-                  role="option"
-                  aria-selected={index === searchIndex}
-                  tabIndex={mobileMenuOpen ? 0 : -1}
-                  onMouseEnter={() => setSearchIndex(index)}
-                  onClick={() => openSearchHit(hit)}
-                >
-                  <strong>{hit.title}</strong>
-                  <small>{hit.meta}</small>
+        <div className="k-side-body">
+          <div className="k-side-search">
+            <div className="k-side-search-field">
+              <input
+                id="kiln-menu-search"
+                ref={searchInputRef}
+                type="search"
+                placeholder="Buscar café…"
+                aria-label="Buscar"
+                value={quickQuery}
+                tabIndex={mobileMenuOpen ? 0 : -1}
+                onChange={(e) => {
+                  setQuickQuery(e.target.value)
+                  setSearchIndex(0)
+                }}
+                onKeyDown={(e) => {
+                  if (!quickSearchResults.length) return
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault()
+                    setSearchIndex((i) => (i + 1) % quickSearchResults.length)
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault()
+                    setSearchIndex((i) => (i - 1 + quickSearchResults.length) % quickSearchResults.length)
+                  } else if (e.key === "Enter") {
+                    e.preventDefault()
+                    openSearchHit(quickSearchResults[searchIndex])
+                  }
+                }}
+              />
+              {quickQuery && (
+                <button type="button" tabIndex={mobileMenuOpen ? 0 : -1} onClick={() => setQuickQuery("")}>
+                  Limpiar
                 </button>
-              ))}
+              )}
             </div>
-          ) : (
-            <p>No encontramos “{quickQuery}”. Prueba un café, objeto, sección o ayuda.</p>
-          ))}
+            {quickQuery.trim() && (quickSearchResults.length ? (
+              <div className="k-side-search-results" role="listbox" aria-label={`${quickSearchResults.length} resultados`}>
+                {quickSearchResults.map((hit, index) => (
+                  <button
+                    key={hit.key}
+                    type="button"
+                    role="option"
+                    aria-selected={index === searchIndex}
+                    tabIndex={mobileMenuOpen ? 0 : -1}
+                    onMouseEnter={() => setSearchIndex(index)}
+                    onClick={() => openSearchHit(hit)}
+                  >
+                    <strong>{hit.title}</strong>
+                    <small>{hit.meta}</small>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p>No encontramos “{quickQuery}”. Prueba un café, objeto, sección o ayuda.</p>
+            ))}
+          </div>
+
+          <nav className="k-side-nav" aria-label="Secciones">
+            {(
+              [
+                ["news", "Novedades", view === "news" || (view === "product" && lotOrigin === "news"), () => navigateWithTransition("news")],
+                ["shop", "Café", view === "shop" || (view === "product" && lotOrigin === "shop"), () => navigateWithTransition("shop")],
+                ["objects", "Objetos", view === "objects" || view === "object", () => navigateWithTransition("objects")],
+                [
+                  "subscriptions",
+                  "Suscripciones",
+                  view === "subscriptions" && subTab !== "gift",
+                  () => openSubscriptions(),
+                ],
+                ["origin", "Origen", view === "origin", () => navigateWithTransition("origin")],
+                ["studio", "Historia", view === "studio", () => navigateWithTransition("studio")],
+              ] as [string, string, boolean, () => void][]
+            ).map(([id, label, active, go], index) => (
+              <button
+                key={id}
+                type="button"
+                className={active ? "active" : ""}
+                aria-current={active ? "page" : undefined}
+                style={{ transitionDelay: mobileMenuOpen ? `${120 + index * 45}ms` : "0ms" }}
+                tabIndex={mobileMenuOpen ? 0 : -1}
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  go()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <nav className="k-side-minor" aria-label="Más secciones">
+            {(
+              [
+                [
+                  "gifts",
+                  "Regalos",
+                  view === "subscriptions" && subTab === "gift",
+                  () => {
+                    if (view !== "subscriptions") setSubsReturnTo(view)
+                    setSubTab("gift")
+                    navigateWithTransition("subscriptions")
+                  },
+                ],
+                ["brew", "Preparar", view === "brew", () => navigateWithTransition("brew")],
+                ["visit", "Visítanos", view === "visit", () => navigateWithTransition("visit")],
+                ["wholesale", "Profesionales", view === "wholesale", () => navigateWithTransition("wholesale")],
+              ] as [string, string, boolean, () => void][]
+            ).map(([id, label, active, go]) => (
+              <button
+                key={id}
+                type="button"
+                className={active ? "active" : ""}
+                aria-current={active ? "page" : undefined}
+                tabIndex={mobileMenuOpen ? 0 : -1}
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  go()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
         </div>
 
-        <nav className="k-side-nav" aria-label="Secciones">
-          {(
-            [
-              ["news", "Novedades", view === "news" || (view === "product" && lotOrigin === "news"), () => navigateWithTransition("news")],
-              ["shop", "Café", view === "shop" || (view === "product" && lotOrigin === "shop"), () => navigateWithTransition("shop")],
-              ["objects", "Objetos", view === "objects" || view === "object", () => navigateWithTransition("objects")],
-              [
-                "subscriptions",
-                "Suscripciones",
-                view === "subscriptions" && subTab !== "gift",
-                () => openSubscriptions(),
-              ],
-              ["origin", "Origen", view === "origin", () => navigateWithTransition("origin")],
-              ["studio", "Historia", view === "studio", () => navigateWithTransition("studio")],
-            ] as [string, string, boolean, () => void][]
-          ).map(([id, label, active, go], index) => (
-            <button
-              key={id}
-              type="button"
-              className={active ? "active" : ""}
-              aria-current={active ? "page" : undefined}
-              style={{ transitionDelay: mobileMenuOpen ? `${120 + index * 45}ms` : "0ms" }}
-              tabIndex={mobileMenuOpen ? 0 : -1}
-              onClick={() => {
-                setMobileMenuOpen(false)
-                go()
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-        <nav className="k-side-minor" aria-label="Más secciones">
-          {(
-            [
-              [
-                "gifts",
-                "Regalos",
-                view === "subscriptions" && subTab === "gift",
-                () => {
-                  if (view !== "subscriptions") setSubsReturnTo(view)
-                  setSubTab("gift")
-                  navigateWithTransition("subscriptions")
-                },
-              ],
-              ["brew", "Preparar", view === "brew", () => navigateWithTransition("brew")],
-              ["visit", "Visítanos", view === "visit", () => navigateWithTransition("visit")],
-              ["wholesale", "Profesionales", view === "wholesale", () => navigateWithTransition("wholesale")],
-            ] as [string, string, boolean, () => void][]
-          ).map(([id, label, active, go]) => (
-            <button
-              key={id}
-              type="button"
-              className={active ? "active" : ""}
-              aria-current={active ? "page" : undefined}
-              tabIndex={mobileMenuOpen ? 0 : -1}
-              onClick={() => {
-                setMobileMenuOpen(false)
-                go()
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
+        <button
+          type="button"
+          className={`k-side-account ${view === "account" ? "active" : ""}`}
+          aria-current={view === "account" ? "page" : undefined}
+          tabIndex={mobileMenuOpen ? 0 : -1}
+          onClick={() => {
+            setMobileMenuOpen(false)
+            setAccountEntryTab("orders")
+            navigateWithTransition("account")
+          }}
+        >
+          <span className="k-side-account-row">
+            <span className="k-side-account-title">{session ? `Hola, ${session.name.split(" ")[0]}` : "Mi cuenta"}</span>
+            <span className="k-side-account-action">— {session ? "Ver cuenta" : "Entrar"}</span>
+          </span>
+          <span className="k-side-account-sub">
+            {session
+              ? [
+                  (() => {
+                    const n = orders[session.email]?.length ?? 0
+                    return n ? `${n} ${n === 1 ? "pedido" : "pedidos"}` : "Sin pedidos todavía"
+                  })(),
+                  activeSub ? "suscripción activa" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "Pedidos, suscripciones y datos"}
+          </span>
+        </button>
       </aside>
 
       {/* 3. CONTENIDO PRINCIPAL DE CADA VISTA */}
@@ -1134,6 +1169,7 @@ export default function KilnApp() {
             key={selectedLot.id}
             lot={selectedLot}
             onBack={() => navigateTo(lotOrigin)}
+            backLabel={lotOrigin === "news" ? "Novedades" : "Café"}
             onAddToCart={(l, s, g) => handleAddToCart(l, s, g, 1, "puntual", undefined, { silent: true })}
             onSelectLot={openLotDetail}
             isMember={isMember}
@@ -1189,8 +1225,15 @@ export default function KilnApp() {
               )
               showToast("Tarjeta guardada en tu cuenta.")
             }}
-            onSaveSub={(sub) => {
-              addSubscription(sub)
+            onSaveSub={(sub, email) => {
+              const saved = addSubscription(sub, email ?? sessionEmail)
+              if (!saved) {
+                showToast("Necesitas una cuenta para guardar la suscripción.")
+                setAccountEntryTab("subscription")
+                navigateWithTransition("account")
+                return
+              }
+              if (email && email !== sessionEmail) setSessionEmail(email)
               showToast(`Suscripción ${sub.planName} activada correctamente.`)
               setAccountEntryTab("subscription")
               navigateWithTransition("account")
@@ -1432,32 +1475,61 @@ export default function KilnApp() {
           </button>
         </header>
 
-        {(
-          [
-            ["¿Cómo lo preparas?", MATCH_BREWS, matcherBrew, setMatcherBrew],
-            ["¿Qué te apetece?", MATCH_FLAVORS, matcherFlavor, setMatcherFlavor],
-          ] as [string, [string, string][], string | null, (v: never) => void][]
-        ).map(([question, options, value, set]) => (
-          <div key={question} className="k-matcher-q">
-            <p className="k-matcher-question" id={`k-matcher-${question.length}`}>
-              {question}
-            </p>
-            <div className="k-matcher-options" role="radiogroup" aria-labelledby={`k-matcher-${question.length}`}>
-              {options.map(([id, label], i) => (
-                <React.Fragment key={id}>
-                  {i > 0 && <span aria-hidden="true">·</span>}
-                  <button type="button" role="radio" aria-checked={value === id} tabIndex={matcherOpen ? 0 : -1} onClick={() => set(id as never)}>
-                    {label}
-                  </button>
-                </React.Fragment>
-              ))}
+        {!matcherPick && (
+          <>
+            <div className="k-matcher-q">
+              <p className="k-matcher-question" id="k-matcher-brew">
+                ¿Cómo lo preparas?
+              </p>
+              <div className="k-matcher-options" role="radiogroup" aria-labelledby="k-matcher-brew">
+                {MATCH_BREWS.map(([id, label], i) => (
+                  <React.Fragment key={id}>
+                    {i > 0 && <span aria-hidden="true">·</span>}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={matcherBrew === id}
+                      tabIndex={matcherOpen ? 0 : -1}
+                      onClick={() => {
+                        setMatcherBrew(id)
+                        setMatcherFlavor(null)
+                      }}
+                    >
+                      {label}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+            {matcherBrew && (
+              <div className="k-matcher-q">
+                <p className="k-matcher-question" id="k-matcher-flavor">
+                  ¿Qué te apetece?
+                </p>
+                <div className="k-matcher-options" role="radiogroup" aria-labelledby="k-matcher-flavor">
+                  {MATCH_FLAVORS.map(([id, label], i) => (
+                    <React.Fragment key={id}>
+                      {i > 0 && <span aria-hidden="true">·</span>}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={matcherFlavor === id}
+                        tabIndex={matcherOpen ? 0 : -1}
+                        onClick={() => setMatcherFlavor(id)}
+                      >
+                        {label}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {matcherPick && (
           <div className="k-matcher-result" key={matcherPick.lot.id} aria-live="polite">
-            <p className="k-co-label">Tu café</p>
+            <p className="k-co-label">Te proponemos</p>
             <h3>{matcherPick.lot.name}</h3>
             <p className="k-matcher-why">{matcherPick.why}</p>
             <button
@@ -1469,15 +1541,16 @@ export default function KilnApp() {
                 openLotDetail(matcherPick.lot)
               }}
             >
-              Ver {matcherPick.lot.name}
+              Ver ficha
             </button>
-            {mine.saved.includes(matcherPick.lot.id) ? (
-              <span className="k-saved-label">Guardado</span>
-            ) : (
-              <button type="button" className="k-text-link" tabIndex={matcherOpen ? 0 : -1} onClick={() => saveCoffee(matcherPick.lot.id)}>
-                — Guardar en mis cafés
-              </button>
-            )}
+            <button
+              type="button"
+              className="k-text-link k-matcher-escape"
+              tabIndex={matcherOpen ? 0 : -1}
+              onClick={() => setMatcherFlavor(null)}
+            >
+              — Elegir otro sabor
+            </button>
           </div>
         )}
       </div>

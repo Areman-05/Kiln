@@ -67,6 +67,31 @@ export const formatEur = (val: number) =>
     maximumFractionDigits: 2,
   })
 
+/** Migas en ficha: vuelta explícita a la sección + dónde estás. */
+export function Crumbs({
+  section,
+  current,
+  onSection,
+}: {
+  section: string
+  current: string
+  onSection: () => void
+}) {
+  return (
+    <nav className="k-crumbs" aria-label="Ubicación">
+      <button type="button" className="k-crumbs-back" onClick={onSection}>
+        <span aria-hidden="true">←</span> {section}
+      </button>
+      <span className="k-crumbs-sep" aria-hidden="true">
+        /
+      </span>
+      <span className="k-crumbs-here" aria-current="page">
+        {current}
+      </span>
+    </nav>
+  )
+}
+
 export function LotCard({
   lot,
   onSelectLot,

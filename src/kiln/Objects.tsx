@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { OBJECTS, type KilnObject } from "./data"
-import { formatEur } from "./Components"
+import { Crumbs, formatEur } from "./Components"
 
 /* Agrupación editorial: mesa / brew / guardar (Miller + Hick) */
 const OBJECT_GROUPS: { id: string; title: string; lead: string; ids: string[] }[] = [
@@ -134,9 +134,7 @@ export function ObjectDetailView({
     <section className="k-pdp2 k-object-pdp">
       <div className="k-pdp2-layout">
         <div className="k-pdp2-media">
-          <button type="button" className="k-pdp2-back" onClick={onBack}>
-            — Volver
-          </button>
+          <Crumbs section="Objetos" current={obj.name} onSection={onBack} />
           <div className="k-pdp2-frame k-object-frame">
             <img
               key={index}

@@ -18,7 +18,7 @@ import {
   type CoffeeLot,
   type GrindOption,
 } from "./data"
-import { LotCard, formatEur, type SubTab, type ViewName } from "./Components"
+import { Crumbs, LotCard, formatEur, type SubTab, type ViewName } from "./Components"
 
 /* ==========================================================================
    1. VISTA HOME (Editorial, Fotográfica, Rica en Valor Real)
@@ -61,7 +61,7 @@ export function HomeView({
 
       {/* Entrada al test: dos preguntas, un café */}
       <div className="k-home-test">
-        <p>¿No sabes por cuál empezar? Dos preguntas y te decimos un café.</p>
+        <p>¿No sabes por cuál empezar? Dos preguntas y te proponemos un lote.</p>
         <button type="button" className="k-text-link" onClick={onOpenMatcher}>
           — Encuentra tu café
         </button>
@@ -472,6 +472,7 @@ const joinUnits = (parts: string[]) =>
 export function ProductDetailView({
   lot,
   onBack,
+  backLabel = "Café",
   onAddToCart,
   onSelectLot,
   isMember,
@@ -480,6 +481,7 @@ export function ProductDetailView({
   onMeetProducer: (producer: Producer) => void
   lot: CoffeeLot
   onBack: () => void
+  backLabel?: string
   onAddToCart: (lot: CoffeeLot, size: BagSizeOption, grind: GrindOption) => void
   onSelectLot: (lot: CoffeeLot) => void
   isMember: boolean
@@ -572,9 +574,7 @@ export function ProductDetailView({
     <section className="k-pdp2">
       <div className="k-pdp2-layout">
         <div className="k-pdp2-media">
-          <button type="button" className="k-pdp2-back" onClick={onBack}>
-            — Volver
-          </button>
+          <Crumbs section={backLabel} current={lot.name} onSection={onBack} />
           <div className="k-pdp2-frame">
             <button type="button" className="k-pdp2-arrow is-prev" aria-label="Vista anterior" onClick={() => goToView(viewIndex - 1, "prev")}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8" /></svg>
