@@ -69,7 +69,7 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background-color: var(--bg-primary);
+  background-color: #050505;
   color: var(--ink-primary);
 }
 
@@ -1658,7 +1658,7 @@ body {
 
 /* Rebranding monocromo */
 :root{--bg-primary:#fff;--bg-secondary:#fff;--bg-card:#fff;--ink-primary:#050505;--ink-secondary:#202020;--ink-muted:#666;--accent-rust:#050505}
-.kiln-shell,.k-header{background:#fff}.k-roast-bar{display:none}.k-header{border-bottom-color:#e8e8e8}
+.kiln-shell,.k-header{background:#050505}.k-roast-bar{display:none}.k-header{border-bottom-color:#1c1c1c}
 .k-brand-btn{gap:.7rem}.k-brand-word{font:500 1.15rem/1 var(--font-geo);font-style:normal}
 .k-logo-mark{display:inline-grid;grid-template-columns:2px 10px 10px;grid-template-rows:10px 10px;gap:3px;align-items:center}.k-logo-mark i{grid-row:1/3;width:2px;height:23px;background:#050505}.k-logo-mark b{width:10px;height:10px;border-radius:50%;background:#050505}
 .k-nav-item{font:500 .78rem var(--font-geo);}.k-cart-trigger{border-radius:999px;background:#050505}.k-icon-tool{border-color:#050505}
@@ -2011,7 +2011,7 @@ body {
 .k-shop-view .k-lot-card:hover .k-lot-view,.k-shop-view .k-lot-card:focus-within .k-lot-view{transform:translate(-50%,-50%)}
 
 /* Home v2: hero de temporada + cuadrícula 2x2 con medios en movimiento */
-.k-home-v2{background:#fff}
+.k-home-v2{background:#050505}
 .kiln-shell .k-media-link{position:relative;display:block;width:100%;padding:0;overflow:hidden;border:0;border-radius:0;background:#050505;cursor:pointer}
 .k-media-link img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:grayscale(1) contrast(1.15);animation:kMediaDrift 18s ease-in-out infinite alternate;transition:filter .5s ease}
 .k-media-link:hover img,.k-media-link:focus-visible img{filter:grayscale(1) contrast(1.15) blur(10px) brightness(.75)}
@@ -2022,7 +2022,7 @@ body {
 .kiln-shell .k-home-v2-hero{height:calc(100svh - 5.25rem);min-height:520px}
 .k-home-v2-hero .k-media-label{font-size:clamp(1.6rem,4vw,3.6rem)}
 .k-home-v2-hero img{animation-duration:24s}
-.k-home-v2-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:clamp(3rem,6vw,6rem) auto;width:min(1100px,calc(100% - 2rem));aspect-ratio:1/1;background:#fff}
+.k-home-v2-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:clamp(3rem,6vw,6rem) auto;width:min(1100px,calc(100% - 2rem));aspect-ratio:1/1;background:#050505}
 .k-home-v2-grid .k-media-link{height:100%}
 .k-home-v2-grid .k-media-link:nth-child(2) img{animation-delay:-6s}
 .k-home-v2-grid .k-media-link:nth-child(3) img{animation-delay:-11s}
@@ -2669,14 +2669,72 @@ body {
 @media(max-width:480px){.k-co-pair{grid-template-columns:1fr}.k-co-facts>div{grid-template-columns:1fr;gap:.35rem}}
 
 /* ==========================================================================
-   Movimiento global: poco, rápido y suave
+   Movimiento global: fundido oscuro limpio al cambiar de vista
    ========================================================================== */
-html{scroll-behavior:smooth}
+/* SPA: sin smooth global (el velo gestiona el cambio de vista) */
+html{scroll-behavior:auto}
 .k-main{flex:1}
-/* Sin View Transitions: fundido corto del contenido */
-.kiln-shell.no-vt .k-main{animation:kViewIn .3s cubic-bezier(.16,1,.3,1) both}
-@keyframes kViewIn{from{opacity:0}to{opacity:1}}
-::view-transition-old(root),::view-transition-new(root){animation-duration:.3s;animation-timing-function:cubic-bezier(.16,1,.3,1)}
+.k-view-veil{
+  position:fixed;
+  inset:0;
+  z-index:80;
+  background:#050505;
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+}
+.k-view-veil.is-active{
+  visibility:visible;
+  pointer-events:auto;
+}
+.k-view-fallback{min-height:40vh;opacity:0}
+/* Catálogo y mosaico home: aparición escalonada suave */
+.k-catalog-grid > .k-lot-card,
+.k-home-v2-grid > .k-media-link{animation:kCardIn .48s cubic-bezier(.16,1,.3,1) both}
+.k-home-v2-hero{animation:kCardIn .6s cubic-bezier(.16,1,.3,1) .04s both}
+.k-home-test{animation:kCardIn .5s cubic-bezier(.16,1,.3,1) .1s both}
+.k-catalog-grid > .k-lot-card:nth-child(1),.k-home-v2-grid > .k-media-link:nth-child(1){animation-delay:.06s}
+.k-catalog-grid > .k-lot-card:nth-child(2),.k-home-v2-grid > .k-media-link:nth-child(2){animation-delay:.11s}
+.k-catalog-grid > .k-lot-card:nth-child(3),.k-home-v2-grid > .k-media-link:nth-child(3){animation-delay:.16s}
+.k-catalog-grid > .k-lot-card:nth-child(4),.k-home-v2-grid > .k-media-link:nth-child(4){animation-delay:.21s}
+.k-catalog-grid > .k-lot-card:nth-child(5){animation-delay:.26s}
+.k-catalog-grid > .k-lot-card:nth-child(6){animation-delay:.3s}
+.k-catalog-grid > .k-lot-card:nth-child(7){animation-delay:.34s}
+.k-catalog-grid > .k-lot-card:nth-child(8){animation-delay:.38s}
+.k-catalog-grid > .k-lot-card:nth-child(n+9){animation-delay:.42s}
+@keyframes kCardIn{
+  from{opacity:0;transform:translateY(12px)}
+  to{opacity:1;transform:none}
+}
+/* Páginas de marca/ayuda y paneles */
+.k-page .k-subs-intro,
+.k-news-intro,
+.k-shop-head,
+.k-objects-group-head,
+.k-producer,
+.k-pdp2-layout > *,
+.k-co-layout > *,
+.k-brew-layout > *,
+.k-subs-layout > *,
+.k-subs-intro{animation:kCardIn .48s cubic-bezier(.16,1,.3,1) .1s both}
+@media(prefers-reduced-motion:reduce){
+  .k-view-veil{display:none}
+  .k-catalog-grid > .k-lot-card,
+  .k-home-v2-grid > .k-media-link,
+  .k-home-v2-hero,
+  .k-home-test,
+  .k-page .k-subs-intro,
+  .k-news-intro,
+  .k-shop-head,
+  .k-objects-group-head,
+  .k-producer,
+  .k-pdp2-layout > *,
+  .k-co-layout > *,
+  .k-brew-layout > *,
+  .k-subs-layout > *,
+  .k-subs-intro{animation:none!important;opacity:1;transform:none;filter:none}
+}
+/* Morfismo foto → ficha (solo ese gesto) */
 .k-topnav{view-transition-name:k-topnav}
 .k-pdp2-frame{view-transition-name:k-lot-media}
 ::view-transition-group(k-lot-media){animation-duration:.55s;animation-timing-function:cubic-bezier(.22,1,.36,1)}
@@ -2696,10 +2754,9 @@ html{scroll-behavior:smooth}
 .kiln-shell .k-side-nav button{transition:opacity .3s ease-out,transform .35s cubic-bezier(.16,1,.3,1),color .2s}
 .kiln-shell.is-menu-open>main,.kiln-shell.is-menu-open>footer,.kiln-shell.is-menu-open>.k-topnav{filter:none}
 .k-side-search{animation:kRiseIn .3s cubic-bezier(.16,1,.3,1) both}
-/* Movimiento reducido: solo fundidos instantáneos */
+/* Movimiento reducido del SO: sin atajos globales que maten el fundido de vista */
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
-  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important}
 }
 
 /* ==========================================================================
@@ -2708,11 +2765,10 @@ html{scroll-behavior:smooth}
 html,body{margin:0;padding:0;background:#050505}
 .k-nowrap{white-space:nowrap}
 
-/* Barra: MENÚ — KILN — CESTA [ n ], los tres en blanco y con el mismo peso */
-.k-topnav,.kiln-shell.is-dark .k-topnav{background:#050505;color:#fff}
+/* Barra: MENÚ — KILN — CESTA [ n ], transparente sobre el contenido */
+.k-topnav,.kiln-shell.is-dark .k-topnav{background:transparent;color:#fff}
 .k-topnav.is-overlay{background:transparent;color:#fff}
-/* Sobre la foto clara de la Home: velo oscuro muy sutil detrás de la barra */
-.k-topnav.is-overlay::before{position:absolute;inset:0 0 -3rem;z-index:-1;background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,0));content:"";pointer-events:none}
+.k-topnav.is-overlay::before{display:none}
 .kiln-shell .k-topnav-link,.kiln-shell.is-dark .k-topnav-link{justify-self:start;padding:.35rem 0;border:0;border-bottom:1px solid transparent;color:#fff;opacity:1;font:400 11px/1 var(--font-geo);transition:border-color .2s}
 .kiln-shell .k-topnav-link:hover,.kiln-shell .k-topnav-link:focus-visible,.kiln-shell.is-dark .k-topnav-link:hover,.kiln-shell.is-dark .k-topnav-link:focus-visible{color:#fff;border-bottom-color:#fff;outline:none}
 .kiln-shell .k-topnav-cart{justify-self:end}

@@ -46,27 +46,107 @@ import {
   type Rating,
 } from "./accountStore"
 import type { MethodId } from "./Brew"
+import { PrepareView } from "./Brew"
+import { OriginView } from "./Origin"
+import { ObjectsView, ObjectDetailView } from "./Objects"
+import { SubscriptionsView } from "./Subscriptions"
+import {
+  HistoryView,
+  VisitView,
+  WholesaleView,
+  ShippingView,
+  ReturnsView,
+  FaqView,
+  ContactView,
+} from "./Pages"
 
-const OriginView = lazy(() => import("./Origin").then((m) => ({ default: m.OriginView })))
-const ObjectsView = lazy(() => import("./Objects").then((m) => ({ default: m.ObjectsView })))
-const ObjectDetailView = lazy(() => import("./Objects").then((m) => ({ default: m.ObjectDetailView })))
-const SubscriptionsView = lazy(() => import("./Subscriptions").then((m) => ({ default: m.SubscriptionsView })))
-const PrepareView = lazy(() => import("./Brew").then((m) => ({ default: m.PrepareView })))
+/* Solo Cuenta sigue lazy: el footer/menú ya traen sus vistas listas para el velo. */
 const AccountView = lazy(() => import("./Account").then((m) => ({ default: m.AccountView })))
-const HistoryView = lazy(() => import("./Pages").then((m) => ({ default: m.HistoryView })))
-const VisitView = lazy(() => import("./Pages").then((m) => ({ default: m.VisitView })))
-const WholesaleView = lazy(() => import("./Pages").then((m) => ({ default: m.WholesaleView })))
-const ShippingView = lazy(() => import("./Pages").then((m) => ({ default: m.ShippingView })))
-const ReturnsView = lazy(() => import("./Pages").then((m) => ({ default: m.ReturnsView })))
-const FaqView = lazy(() => import("./Pages").then((m) => ({ default: m.FaqView })))
-const ContactView = lazy(() => import("./Pages").then((m) => ({ default: m.ContactView })))
+
+const prefetchAccount = () => {
+  void import("./Account")
+}
 
 type ViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => { finished: Promise<void>; ready: Promise<void> }
 }
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
-const supportsViewTransitions = () => typeof (document as ViewTransitionDocument).startViewTransition === "function"
+
+const VIEW_COVER_MS = 140
+const VIEW_REVEAL_MS = 200
+const VIEW_EASE = "cubic-bezier(0.65, 0, 0.35, 1)"
+
+const getViewVeil = () => document.querySelector<HTMLElement>(".k-view-veil")
+
+const waitAnim = (anim: Animation | null | undefined) =>
+  anim ? anim.finished.catch(() => undefined) : Promise.resolve()
+
+/** Cubre toda la pantalla con negro (menú/footer incluidos). */
+const coverWithVeil = async () => {
+  const veil = getViewVeil()
+  if (!veil || prefersReducedMotion()) return
+  veil.getAnimations().forEach((a) => a.cancel())
+  veil.classList.add("is-active")
+  await waitAnim(
+    veil.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: VIEW_COVER_MS,
+      easing: VIEW_EASE,
+      fill: "forwards",
+    })
+  )
+}
+
+/** True mientras Suspense aún muestra el fallback (vistas lazy). */
+const mainStillLoading = (main: HTMLElement) => !!main.querySelector(":scope > .k-view-fallback")
+
+/** Espera al contenido real bajo el velo (chunks lazy del footer/menú). */
+const waitForMainReady = () =>
+  new Promise<void>((resolve) => {
+    let tries = 0
+    const tick = () => {
+      const main = document.querySelector<HTMLElement>(".k-main")
+      if (!main || !mainStillLoading(main) || tries >= 120) {
+        resolve()
+        return
+      }
+      tries += 1
+      window.requestAnimationFrame(tick)
+    }
+    window.requestAnimationFrame(tick)
+  })
+
+/** Retira el velo y deja ver la nueva vista. */
+const revealFromVeil = async () => {
+  const veil = getViewVeil()
+  if (!veil || prefersReducedMotion()) {
+    veil?.classList.remove("is-active")
+    if (veil) veil.style.opacity = ""
+    return
+  }
+  veil.getAnimations().forEach((a) => a.cancel())
+  await waitAnim(
+    veil.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: VIEW_REVEAL_MS,
+      easing: VIEW_EASE,
+      fill: "forwards",
+    })
+  )
+  veil.classList.remove("is-active")
+  veil.style.opacity = ""
+  veil.getAnimations().forEach((a) => a.cancel())
+}
+
+/** Primera pintura: revelado suave sin cover (ya estamos en negro). */
+const playFirstEnter = async () => {
+  if (prefersReducedMotion()) return
+  const veil = getViewVeil()
+  if (!veil) return
+  veil.classList.add("is-active")
+  veil.style.opacity = "1"
+  await waitForMainReady()
+  await revealFromVeil()
+}
 
 /* Test de la home: preparación y gusto → un café disponible de la carta */
 type MatchBrew = "filtro" | "espresso" | "prensa"
@@ -264,46 +344,60 @@ export default function KilnApp() {
     toastTimers.current = [leave, done]
   }
 
-  /* Cambio de vista: fundido corto con View Transitions (o CSS si no hay soporte).
-     `shared` crece hasta el recuadro de la ficha; `suppress` evita nombres duplicados. */
+  /* Cambio de vista: velo negro (cover → swap → reveal). Morfismo solo en foto de lote. */
+  const viewNavLock = useRef(false)
+
+  useEffect(() => {
+    void playFirstEnter()
+  }, [])
+
   const runViewChange = (update: () => void, shared?: HTMLElement | null, suppress?: HTMLElement | null, anchor?: string) => {
-    // Tras el cambio: arriba del todo o, si se indica, al ancla (p. ej. un productor en Origen)
-    const land = (behavior: ScrollBehavior) => {
+    const land = () => {
       const target = anchor ? document.getElementById(anchor) : null
-      if (target) target.scrollIntoView({ behavior, block: "start" })
-      else window.scrollTo({ top: 0, behavior })
+      if (target) target.scrollIntoView({ behavior: "auto", block: "start" })
+      else window.scrollTo({ top: 0, left: 0, behavior: "auto" })
     }
     const doc = document as ViewTransitionDocument
-    // Con ancla no se usa View Transitions: durante la transición el navegador no
-    // aplica el scroll del documento. Se salta al bloque y el contenido entra con
-    // el mismo fundido corto.
-    if (anchor) {
-      flushSync(update)
-      land("instant")
-      if (!prefersReducedMotion()) {
-        document.querySelector(".k-main")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "cubic-bezier(.16,1,.3,1)" })
-      }
-      return
-    }
-    if (!doc.startViewTransition || prefersReducedMotion() || document.visibilityState !== "visible") {
-      flushSync(update)
-      land(prefersReducedMotion() ? "instant" : "smooth")
-      return
-    }
-    if (shared) {
+    const reduce = prefersReducedMotion()
+    // View Transitions solo con morfismo compartido (foto de lote → ficha).
+    const useSharedVt =
+      !!shared && !!doc.startViewTransition && !reduce && !anchor && document.visibilityState === "visible"
+
+    if (useSharedVt) {
       if (suppress) suppress.style.viewTransitionName = "none"
-      shared.style.viewTransitionName = "k-lot-media"
+      shared!.style.viewTransitionName = "k-lot-media"
+      const transition = doc.startViewTransition(() => {
+        flushSync(update)
+        land()
+      })
+      transition.ready.catch(() => {})
+      transition.finished.finally(() => {
+        if (shared) shared.style.viewTransitionName = ""
+      })
+      return
     }
-    const transition = doc.startViewTransition(() => {
+
+    if (reduce) {
       flushSync(update)
-      // El fundido oculta el salto: la vista nueva entra ya en su sitio
-      land("instant")
-    })
-    // Si el navegador aborta la animación, el cambio de vista ya se aplicó igualmente
-    transition.ready.catch(() => {})
-    transition.finished.finally(() => {
-      if (shared) shared.style.viewTransitionName = ""
-    })
+      land()
+      return
+    }
+
+    if (viewNavLock.current) return
+    viewNavLock.current = true
+    void (async () => {
+      try {
+        await coverWithVeil()
+        flushSync(update)
+        land()
+        await waitForMainReady()
+        // Un frame para que el layout asiente bajo el negro
+        await new Promise<void>((r) => window.requestAnimationFrame(() => r()))
+        await revealFromVeil()
+      } finally {
+        viewNavLock.current = false
+      }
+    })()
   }
 
   const navigateTo = (
@@ -591,14 +685,19 @@ export default function KilnApp() {
 
   return (
     <div
-      className={`kiln-shell ${mobileMenuOpen ? "is-menu-open" : ""} ${["shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account", "studio", "visit", "wholesale", "shipping", "returns", "faq", "contact"].includes(view) ? "is-dark" : ""} ${supportsViewTransitions() ? "" : "no-vt"}`}
+      className={`kiln-shell is-dark ${mobileMenuOpen ? "is-menu-open" : ""}`}
     >
+      {/* Velo de cambio de vista: cubre → swap → revela */}
+      <div className="k-view-veil" aria-hidden="true" />
+
       {/* 1. NAVBAR: Menú — Marca — Cesta */}
       <header className={`k-topnav ${view === "home" ? "is-overlay" : ""}`}>
         <button
           type="button"
           className="k-topnav-link"
           onClick={() => setMobileMenuOpen(true)}
+          onPointerEnter={prefetchAccount}
+          onFocus={prefetchAccount}
           aria-expanded={mobileMenuOpen}
           aria-controls="k-side-menu"
         >
@@ -1214,7 +1313,7 @@ export default function KilnApp() {
       />
 
       {/* 10. FOOTER */}
-      <footer className="k-footer k-footer-v2">
+      <footer className="k-footer k-footer-v2" onPointerEnter={prefetchAccount}>
         <div className="k-footer-v2-top">
           <div className="k-footer-v2-word">
             <KilnWordmark />
