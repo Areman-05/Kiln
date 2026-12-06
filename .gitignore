@@ -4,6 +4,3 @@ dist
 *.local
 .env
 .env.*
-.next
-.payload
-.figma-make-sync
