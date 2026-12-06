@@ -80,7 +80,7 @@ export function OriginView({
               aria-labelledby={`productor-${producer.id}-nombre`}
             >
               <figure className="k-producer-photo">
-                <img src={producer.photo} alt={`Paisaje de ${producer.region}, ${producer.country}`} loading="lazy" />
+                <img src={producer.photo} alt={`Paisaje de ${producer.region}, ${producer.country}`} loading="lazy" decoding="async" />
               </figure>
               <div className="k-producer-body">
                 <h3 id={`productor-${producer.id}-nombre`}>{producer.name}</h3>

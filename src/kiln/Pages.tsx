@@ -97,7 +97,7 @@ export function HistoryView({ onNavigate }: Nav) {
       </p>
 
       <figure className="k-history-photo">
-        <img src={PHOTOS.roasterDrum} alt="La tostadora en la nave de Kiln" />
+        <img src={PHOTOS.roasterDrum} alt="La tostadora en la nave de Kiln" loading="lazy" decoding="async" />
       </figure>
 
       <section className="k-history-block" aria-labelledby="k-history-oficio">
@@ -137,7 +137,7 @@ export function HistoryView({ onNavigate }: Nav) {
 
       <section className="k-history-split" aria-labelledby="k-history-lugar">
         <figure className="k-history-photo is-side">
-          <img src={PHOTOS.visitCafe} alt="La barra de Kiln en Gràcia" />
+          <img src={PHOTOS.visitCafe} alt="La barra de Kiln en Gràcia" loading="lazy" decoding="async" />
         </figure>
         <div>
           <p className="k-co-label">El lugar</p>
@@ -210,7 +210,7 @@ export function VisitView() {
 
       <div className="k-visit-layout">
         <figure className="k-visit-photo">
-          <img src={PHOTOS.visitCafe} alt="La barra de Kiln en Gràcia, Barcelona" />
+          <img src={PHOTOS.visitCafe} alt="La barra de Kiln en Gràcia, Barcelona" loading="lazy" decoding="async" />
         </figure>
 
         <div className="k-visit-info">

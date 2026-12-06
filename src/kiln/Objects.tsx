@@ -32,7 +32,7 @@ export function ObjectCard({ obj, onSelect }: { obj: KilnObject; onSelect: (obj:
   return (
     <article className="k-lot-card k-object-card" data-object-id={obj.id}>
       <button type="button" className="k-lot-stage" onClick={() => onSelect(obj)} aria-label={`Ver ${obj.name}`}>
-        <img className="k-lot-photo" src={obj.photos[0]} alt={obj.name} loading="lazy" />
+        <img className="k-lot-photo" src={obj.photos[0]} alt={obj.name} loading="lazy" decoding="async" />
         <span className="k-lot-view" aria-hidden="true">
           Ver objeto
         </span>
@@ -143,6 +143,7 @@ export function ObjectDetailView({
               className={`k-object-photo is-${dir}`}
               src={obj.photos[index]}
               alt={`${obj.name}, foto ${index + 1} de ${count}`}
+              decoding="async"
             />
             {count > 1 && (
               <>
