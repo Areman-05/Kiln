@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useId, useState } from "react"
+import React, { useEffect, useId, useState } from "react"
 import { asset } from "./asset"
 import { Bag } from "./Bag"
 import { KilnPattern, KilnWordmark } from "./Brand"
@@ -85,6 +85,7 @@ export type GiftLine = { name: string; detail: string; price: number; image?: st
 
 export function SubscriptionsView({
   activeTab,
+  initialGiftKind = "card",
   onBack,
   onSaveSub,
   onAddGift,
@@ -97,6 +98,7 @@ export function SubscriptionsView({
   onSaveCard,
 }: {
   activeTab: SubTab
+  initialGiftKind?: GiftKind
   onBack?: () => void
   onSaveSub: (sub: ActiveSubscription) => void
   onAddGift: (gift: GiftLine) => void
@@ -108,7 +110,7 @@ export function SubscriptionsView({
   onUpdateAccount?: (account: Account) => void
   onSaveCard?: (card: SavedCard) => void
 }) {
-  if (activeTab === "gift") return <GiftsView onAddGift={onAddGift} onBack={onBack} />
+  if (activeTab === "gift") return <GiftsView onAddGift={onAddGift} onBack={onBack} initialKind={initialGiftKind} />
   // Planes: solo la carta de suscripción, sin la que ya tienes
   return (
     <SubscriptionConfigurator
@@ -955,7 +957,7 @@ function SubscriptionConfigurator({
 /* ==========================================================================
    REGALOS
    ========================================================================== */
-type GiftKind = "card" | "subscription" | "box"
+export type GiftKind = "card" | "subscription" | "box"
 const GIFT_OPTIONS: { id: GiftKind; title: string; line: string }[] = [
   { id: "card", title: "Tarjeta regalo", line: "De 25 a 100 €. Llega por email el día que elijas." },
   { id: "subscription", title: "Suscripción regalo", line: "Tres, seis o doce meses de café recién tostado." },
@@ -995,8 +997,19 @@ function GiftVisual({ kind }: { kind: GiftKind }) {
   )
 }
 
-function GiftsView({ onAddGift, onBack }: { onAddGift: (gift: GiftLine) => void; onBack?: () => void }) {
-  const [kind, setKind] = useState<GiftKind>("card")
+function GiftsView({
+  onAddGift,
+  onBack,
+  initialKind = "card",
+}: {
+  onAddGift: (gift: GiftLine) => void
+  onBack?: () => void
+  initialKind?: GiftKind
+}) {
+  const [kind, setKind] = useState<GiftKind>(initialKind)
+  useEffect(() => {
+    setKind(initialKind)
+  }, [initialKind])
   const [amount, setAmount] = useState<number>(50)
   const [months, setMonths] = useState<3 | 6 | 12>(6)
   const [to, setTo] = useState<string>("")

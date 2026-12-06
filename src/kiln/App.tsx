@@ -176,7 +176,7 @@ const SITE_PAGES: {
     id: "gifts",
     title: "Regalos",
     meta: "Sección",
-    keywords: "regalo gift tarjeta presente",
+    keywords: "regalo regalos gift tarjeta presente caja temporada box",
     view: "subscriptions",
     gift: true,
   },
@@ -204,6 +204,39 @@ const SITE_PAGES: {
   { id: "contact", title: "Contacto", meta: "Ayuda", keywords: "contacto email escribir", view: "contact" },
 ]
 
+type GiftKindId = "card" | "subscription" | "box"
+
+/** Productos concretos de Regalos (tarjeta, suscripción, caja). */
+const GIFT_ITEMS: {
+  id: string
+  title: string
+  meta: string
+  keywords: string
+  giftKind: GiftKindId
+}[] = [
+  {
+    id: "gift-card",
+    title: "Tarjeta regalo",
+    meta: "Regalo · email",
+    keywords: "tarjeta regalo gift card vale email presente",
+    giftKind: "card",
+  },
+  {
+    id: "gift-subscription",
+    title: "Suscripción regalo",
+    meta: "Regalo · 3 / 6 / 12 meses",
+    keywords: "suscripcion regalo cafe meses tostado presente",
+    giftKind: "subscription",
+  },
+  {
+    id: "gift-box",
+    title: "Caja de temporada",
+    meta: "Regalo · tres cafés",
+    keywords: "caja temporada regalo box pack tres cafes bolsas presente",
+    giftKind: "box",
+  },
+]
+
 type SearchHit =
   | { kind: "lot"; key: string; title: string; meta: string; score: number; lot: CoffeeLot }
   | { kind: "object"; key: string; title: string; meta: string; score: number; obj: KilnObject }
@@ -216,15 +249,111 @@ type SearchHit =
       score: number
       view: ViewName
       gift?: boolean
+      giftKind?: GiftKindId
     }
+
+const SEARCH_STOPWORDS = new Set(["de", "del", "la", "el", "los", "las", "un", "una", "y", "o", "en", "al", "a", "para", "con", "por", "the", "of"])
 
 const scoreMatch = (q: string, title: string, haystack: string) => {
   const t = normalizeSearch(title)
   const h = normalizeSearch(haystack)
-  if (!h.includes(q)) return 0
-  if (t.startsWith(q)) return 3
-  if (t.includes(q)) return 2
+  const tokens = q.split(/\s+/).filter((token) => token && !SEARCH_STOPWORDS.has(token))
+  if (!tokens.length) return 0
+  // Todas las palabras útiles deben aparecer en el texto indexado
+  if (!tokens.every((token) => h.includes(token))) return 0
+  if (tokens.every((token) => t.includes(token))) {
+    if (t.startsWith(tokens[0])) return 3
+    return 2
+  }
   return 1
+}
+
+const buildSearchHits = (rawQuery: string): SearchHit[] => {
+  const q = normalizeSearch(rawQuery.trim())
+  if (!q) return []
+  const hits: SearchHit[] = []
+
+  for (const lot of COFFEE_LOTS) {
+    const score = scoreMatch(
+      q,
+      lot.name,
+      `${lot.name} ${lot.subtitle} ${lot.origin} ${lot.country} ${lot.region} ${lot.producer} ${lot.notes.join(" ")} ${lot.variety} ${lot.process} ${lot.roast} ${lot.category} cafe grano`
+    )
+    if (score)
+      hits.push({
+        kind: "lot",
+        key: `lot-${lot.id}`,
+        title: lot.name,
+        meta: `Café · ${lot.origin} · ${lot.process}`,
+        score,
+        lot,
+      })
+  }
+
+  for (const obj of OBJECTS) {
+    const score = scoreMatch(
+      q,
+      obj.name,
+      `${obj.id} ${obj.name} ${obj.collab ?? ""} ${obj.material} ${obj.origin} ${obj.dimensions} ${obj.text} objeto accesorio`
+    )
+    if (score)
+      hits.push({
+        kind: "object",
+        key: `obj-${obj.id}`,
+        title: obj.name,
+        meta: `Objeto · ${formatEur(obj.price)} · ${obj.material}`,
+        score,
+        obj,
+      })
+  }
+
+  for (const producer of PRODUCERS) {
+    const score = scoreMatch(
+      q,
+      producer.name,
+      `${producer.id} ${producer.name} ${producer.country} ${producer.region} origen finca productor`
+    )
+    if (score)
+      hits.push({
+        kind: "producer",
+        key: `prod-${producer.id}`,
+        title: producer.name,
+        meta: `Origen · ${producer.region}, ${producer.country}`,
+        score,
+        producer,
+      })
+  }
+
+  for (const page of SITE_PAGES) {
+    const score = scoreMatch(q, page.title, `${page.title} ${page.keywords} ${page.meta}`)
+    if (score)
+      hits.push({
+        kind: "page",
+        key: `page-${page.id}`,
+        title: page.title,
+        meta: page.meta,
+        score,
+        view: page.view,
+        gift: page.gift,
+      })
+  }
+
+  for (const gift of GIFT_ITEMS) {
+    const score = scoreMatch(q, gift.title, `${gift.title} ${gift.keywords} ${gift.meta} regalos`)
+    if (score)
+      hits.push({
+        kind: "page",
+        key: `gift-${gift.id}`,
+        title: gift.title,
+        meta: gift.meta,
+        score,
+        view: "subscriptions",
+        gift: true,
+        giftKind: gift.giftKind,
+      })
+  }
+
+  return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "es")).slice(0, 12)
 }
 
 /* Test de la home: preparación y gusto → un café disponible de la carta */
@@ -291,6 +420,7 @@ export default function KilnApp() {
   // Café filtrado por los lotes de un productor (desde Origen)
   const [shopProducer, setShopProducer] = useState<Producer | null>(null)
   const [subTab, setSubTab] = useState<SubTab>("personal")
+  const [giftKind, setGiftKind] = useState<GiftKindId>("card")
   const [subsReturnTo, setSubsReturnTo] = useState<ViewName>("account")
   // «Cafés para ti» desde el perfil de sabor
   const [shopPicks, setShopPicks] = useState<string[] | null>(null)
@@ -750,78 +880,7 @@ export default function KilnApp() {
     }))
   }
 
-  const quickSearchResults = useMemo(() => {
-    const q = normalizeSearch(quickQuery.trim())
-    if (!q) return [] as SearchHit[]
-    const hits: SearchHit[] = []
-
-    for (const lot of COFFEE_LOTS) {
-      const score = scoreMatch(
-        q,
-        lot.name,
-        `${lot.name} ${lot.origin} ${lot.country} ${lot.region} ${lot.notes.join(" ")} ${lot.variety} ${lot.process} ${lot.roast} cafe`
-      )
-      if (score)
-        hits.push({
-          kind: "lot",
-          key: `lot-${lot.id}`,
-          title: lot.name,
-          meta: `Café · ${lot.origin} · ${lot.process}`,
-          score,
-          lot,
-        })
-    }
-
-    for (const obj of OBJECTS) {
-      const score = scoreMatch(
-        q,
-        obj.name,
-        `${obj.name} ${obj.collab ?? ""} ${obj.material} ${obj.origin} ${obj.text} objeto`
-      )
-      if (score)
-        hits.push({
-          kind: "object",
-          key: `obj-${obj.id}`,
-          title: obj.name,
-          meta: `Objeto · ${formatEur(obj.price)} · ${obj.material}`,
-          score,
-          obj,
-        })
-    }
-
-    for (const producer of PRODUCERS) {
-      const score = scoreMatch(
-        q,
-        producer.name,
-        `${producer.name} ${producer.country} ${producer.region} ${producer.text} origen finca`
-      )
-      if (score)
-        hits.push({
-          kind: "producer",
-          key: `prod-${producer.id}`,
-          title: producer.name,
-          meta: `Origen · ${producer.region}, ${producer.country}`,
-          score,
-          producer,
-        })
-    }
-
-    for (const page of SITE_PAGES) {
-      const score = scoreMatch(q, page.title, `${page.title} ${page.keywords} ${page.meta}`)
-      if (score)
-        hits.push({
-          kind: "page",
-          key: `page-${page.id}`,
-          title: page.title,
-          meta: page.meta,
-          score,
-          view: page.view,
-          gift: page.gift,
-        })
-    }
-
-    return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "es")).slice(0, 12)
-  }, [quickQuery])
+  const quickSearchResults = useMemo(() => buildSearchHits(quickQuery), [quickQuery])
 
   const openSearchHit = (hit: SearchHit) => {
     setMobileMenuOpen(false)
@@ -839,6 +898,7 @@ export default function KilnApp() {
     }
     if (hit.gift) {
       if (view !== "subscriptions") setSubsReturnTo(view)
+      setGiftKind(hit.giftKind ?? "card")
       setSubTab("gift")
       navigateWithTransition("subscriptions")
       return
@@ -1103,6 +1163,7 @@ export default function KilnApp() {
         {view === "subscriptions" && (
           <SubscriptionsView
             activeTab={subTab}
+            initialGiftKind={giftKind}
             onBack={backFromSubscriptions}
             session={session}
             findAccount={(email) => accounts.find((a) => a.email === email)}
