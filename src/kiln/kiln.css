@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&family=Newsreader:opsz,wght@6..72,300;6..72,400&display=swap");
-
 /* ==========================================================================
    KILN COFFEE
    Minimalismo Editorial ("Specialty Calm") · Tim Wendelboe / Assembly / Sey
@@ -581,37 +579,6 @@ body {
 }
 
 /* ==========================================================================
-   BREADCRUMBS / RASTRO DE NAVEGACIÓN (Heurística de Nielsen #1: Estado del Sistema)
-   ========================================================================== */
-.k-breadcrumb-bar {
-  border-bottom: 1px solid var(--line-subtle);
-  background: rgba(236, 231, 220, 0.38);
-  padding: 0.75rem 0;
-}
-
-.k-breadcrumbs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  font-family: var(--font-geo);
-  font-size: 0.7rem;
-  
-  
-  color: var(--ink-muted);
-}
-
-.k-breadcrumbs button:hover {
-  color: var(--ink-primary);
-  text-decoration: underline;
-}
-
-.k-breadcrumbs .current {
-  color: var(--ink-primary);
-  font-weight: 500;
-}
-
-/* ==========================================================================
    HERO EDITORIAL ASIMÉTRICO (Home)
    ========================================================================== */
 .k-home-hero {
@@ -1114,6 +1081,12 @@ body {
   overflow: hidden;
   transition: all 0.4s var(--ease-calm);
   position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+
+.k-view-fallback {
+  min-height: 40vh;
 }
 
 .k-lot-card:hover {
@@ -1170,30 +1143,6 @@ body {
   border-radius: var(--radius-xs);
 }
 
-.k-compare-check {
-  position: absolute;
-  bottom: 0.85rem;
-  right: 0.85rem;
-  z-index: 3;
-  font-family: var(--font-geo);
-  font-size: 0.64rem;
-  
-  
-  padding: 0.28rem 0.58rem;
-  border-radius: var(--radius-xs);
-  background: rgba(251, 249, 245, 0.9);
-  border: 1px solid var(--line-medium);
-  color: var(--ink-secondary);
-  transition: all 0.2s;
-}
-
-.k-compare-check:hover,
-.k-compare-check.active {
-  background: var(--ink-primary);
-  color: var(--bg-primary);
-  border-color: var(--ink-primary);
-}
-
 .k-lot-body {
   padding: 1.5rem;
   display: flex;
@@ -1229,120 +1178,11 @@ body {
   color: var(--accent-rust);
 }
 
-.k-lot-sub {
-  font-size: 0.82rem;
-  color: var(--ink-secondary);
-  margin-bottom: 1rem;
-}
-
-.k-lot-notes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-bottom: 1.25rem;
-}
-
-.k-note-chip {
-  font-family: var(--font-geo);
-  font-style: italic;
-  font-size: 0.78rem;
-  color: var(--ink-secondary);
-  background: var(--bg-primary);
-  border: 1px solid var(--line-subtle);
-  padding: 0.2rem 0.6rem;
-  border-radius: var(--radius-xs);
-}
-
-/* Barras rápidas de intensidad/acidez en la card */
-.k-lot-MiniProfile {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.75rem;
-  padding: 0.8rem 0;
-  border-top: 1px solid var(--line-subtle);
-  border-bottom: 1px solid var(--line-subtle);
-  margin-bottom: 1.1rem;
-}
-
-.k-mini-stat-label {
-  font-family: var(--font-geo);
-  font-size: 0.6rem;
-  
-  
-  color: var(--ink-muted);
-  display: block;
-  margin-bottom: 0.3rem;
-}
-
-.k-mini-bar-track {
-  height: 3px;
-  background: var(--bg-secondary);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.k-mini-bar-fill {
-  height: 100%;
-  background: var(--ink-primary);
-}
-
-.k-lot-actions {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.k-lot-price-wrap {
-  display: flex;
-  flex-direction: column;
-}
-
 .k-lot-price {
   font-size: 1.2rem;
   font-weight:500;
   color: var(--ink-primary);
   line-height: 1.1;
-}
-
-.k-lot-weight {
-  font-family: var(--font-geo);
-  font-size: 0.62rem;
-  color: var(--ink-muted);
-  
-}
-
-.k-quick-controls {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.k-grind-mini {
-  font-size: 0.72rem;
-  padding: 0.48rem 0.55rem;
-  border: 1px solid var(--line-medium);
-  border-radius: var(--radius-xs);
-  background: var(--bg-primary);
-  color: var(--ink-primary);
-  cursor: pointer;
-}
-
-.k-add-mini {
-  padding: 0.52rem 0.95rem;
-  background: var(--ink-primary);
-  color: var(--bg-primary);
-  font-size: 0.72rem;
-  font-weight: 500;
-  
-  
-  border-radius: var(--radius-xs);
-  transition: all 0.25s;
-}
-
-.k-add-mini:hover {
-  background: var(--accent-rust);
 }
 
 /* ==========================================================================
@@ -1471,23 +1311,6 @@ body {
 }
 
 /* ==========================================================================
-   CALCULADORA DE EXTRACCIÓN & TEMPORIZADOR DE VERTIDO (Brew Guide)
-   ========================================================================== */
-.k-brew-studio {
-  background: var(--bg-card);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-sm);
-  padding: 3rem;
-}
-
-.k-brew-grid {
-  display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  gap: 3.5rem;
-  align-items: start;
-}
-
-/* ==========================================================================
    MODAL UNIVERSAL & DRAWER DE CARRITO / CHECKOUT
    ========================================================================== */
 .k-backdrop {
@@ -1550,24 +1373,6 @@ body {
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, -50%) scale(1);
-}
-
-/* Barra flotante de comparador de lotes */
-.k-compare-dock {
-  position: fixed;
-  bottom: 1.5rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 88;
-  background: var(--bg-dark);
-  color: var(--ink-light);
-  padding: 0.85rem 1.5rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
 }
 
 /* ==========================================================================
@@ -1779,7 +1584,9 @@ body {
     padding: 0;
     border-radius: 50%;
   }
-  .k-catalog-grid,
+  .k-catalog-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
   .k-footer-cols,
   .k-selector-grid {
     grid-template-columns: 1fr;
@@ -1846,9 +1653,6 @@ body {
   }
   .k-section {
     padding: 4rem 0;
-  }
-  .k-brew-studio {
-    padding: 1.75rem 1.25rem;
   }
 }
 
@@ -2038,8 +1842,8 @@ body {
 /* Vista Café: identidad monocroma */
 .k-shop-view{padding:5rem 0 7rem;background:#fff}.k-shop-view .k-section-head{align-items:end;margin-bottom:3rem}.k-shop-view .k-eyebrow{color:#050505;font:500 .7rem/1 var(--font-geo);}.k-shop-view h1{margin-top:.8rem!important;font:500 clamp(3.6rem,8vw,8rem)/.8 var(--font-geo)!important;}.k-shop-view .k-section-head .k-btn-secondary{border:0!important;background:#050505!important;color:#fff!important;border-radius:999px;padding:1rem 1.5rem;font:500 .72rem/1 var(--font-geo);}
 .k-shop-view .k-shop-toolbar{padding:0 0 2.6rem;border:0;background:transparent;gap:2rem}.k-shop-view .k-filter-pills{gap:.55rem}.k-shop-view .k-filter-pills>.k-eyebrow{width:5.6rem;color:#050505}.k-shop-view .k-filter-pill{border:1px solid #d7d7d7;border-radius:999px;background:#fff;color:#050505;padding:.65rem .95rem;font:500 .7rem/1 var(--font-geo);}.k-shop-view .k-filter-pill:hover,.k-shop-view .k-filter-pill.active{border-color:#050505;background:#050505;color:#fff}.k-shop-view input,.k-shop-view select{height:3rem;border:1px solid #d7d7d7!important;border-radius:999px!important;background:#fff!important;padding:0 1.1rem!important;color:#050505;font:500 .82rem var(--font-geo)!important}
-.k-shop-view .k-catalog-grid{grid-template-columns:repeat(3,1fr);gap:4rem 2.5rem}.k-shop-view .k-lot-card,.k-shop-view .k-lot-card:hover{border:0;background:transparent;box-shadow:none;transform:none;overflow:visible}.k-shop-view .k-lot-stage{width:100%;aspect-ratio:1/1.08;border:0;background:#f6f6f4;padding:2rem;cursor:pointer}.k-shop-view .k-lot-stage .kiln-bag-svg>ellipse{display:none}.k-shop-view .k-lot-body{padding:1.25rem 0 0}.k-shop-view .k-lot-meta-line{display:block;margin:0 0 .65rem;color:#666;font:500 .68rem/1.3 var(--font-geo);}.k-shop-view .k-lot-title{color:#050505;font:500 clamp(2rem,3vw,3.5rem)/.82 var(--font-geo);text-align:left;}.k-shop-view .k-lot-title:hover{color:#050505}.k-shop-view .k-lot-sub{margin:1rem 0 1.4rem;color:#333;font:500 .86rem/1.45 var(--font-geo)}.k-shop-view .k-lot-actions{padding-top:1.1rem;border-top:1px solid #e5e5e5}.k-shop-view .k-lot-price{font:500 1.15rem/1 var(--font-geo);}.k-shop-view .k-grind-mini{height:2.45rem;border:1px solid #d7d7d7;border-radius:999px;background:#fff;padding:0 .8rem;font:500 .72rem var(--font-geo)}.k-shop-view .k-add-mini{height:2.45rem;border:0;border-radius:999px;background:#050505;color:#fff;padding:0 1rem;font:500 .68rem/1 var(--font-geo);}.k-shop-view .k-compare-check{position:static;margin-top:.9rem;border:0;background:transparent;color:#666;padding:0;font:500 .65rem/1 var(--font-geo);}.k-shop-view .k-compare-check.active,.k-shop-view .k-compare-check:hover{color:#050505;background:transparent}
-@media(max-width:1120px){.k-shop-view .k-catalog-grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:720px){.k-shop-view .k-catalog-grid{grid-template-columns:1fr}.k-shop-view h1{font-size:3.5rem!important}.k-shop-view .k-filter-pills>.k-eyebrow{width:100%}.k-shop-view .k-lot-actions{align-items:flex-start;flex-direction:column}}
+.k-shop-view .k-catalog-grid{grid-template-columns:repeat(3,1fr);gap:4rem 2.5rem}.k-shop-view .k-lot-card,.k-shop-view .k-lot-card:hover{border:0;background:transparent;box-shadow:none;transform:none;overflow:visible}.k-shop-view .k-lot-stage{width:100%;aspect-ratio:1/1.08;border:0;background:#f6f6f4;padding:2rem;cursor:pointer}.k-shop-view .k-lot-stage .kiln-bag-svg>ellipse{display:none}.k-shop-view .k-lot-body{padding:1.25rem 0 0}.k-shop-view .k-lot-meta-line{display:block;margin:0 0 .65rem;color:#666;font:500 .68rem/1.3 var(--font-geo);}.k-shop-view .k-lot-title{color:#050505;font:500 clamp(2rem,3vw,3.5rem)/.82 var(--font-geo);text-align:left;}.k-shop-view .k-lot-title:hover{color:#050505}.k-shop-view .k-lot-price{font:500 1.15rem/1 var(--font-geo);}
+@media(max-width:1120px){.k-shop-view .k-catalog-grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:720px){.k-shop-view .k-catalog-grid{grid-template-columns:repeat(2,1fr)}.k-shop-view h1{font-size:3.5rem!important}.k-shop-view .k-filter-pills>.k-eyebrow{width:100%}}
 
 /* Vista Café: producto limpio, filtros bajo demanda y etiquetas suaves */
 .k-shop-view .k-lot-stage{position:relative;background:#fff!important;padding:1rem 0}.k-shop-view .k-lot-tags{position:absolute;top:.4rem;right:0;z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:.35rem}.k-shop-view .k-lot-tag{padding:.38rem .58rem;border-radius:999px;background:#eef3e9;color:#21301b;font:500 .58rem/1 var(--font-geo);}.k-shop-view .k-lot-tag.is-espresso{background:#f2e3d6;color:#4a2c18}.k-shop-view .k-lot-tag.is-omnitueste{background:#e7e6f6;color:#2d2a53}.k-shop-view .k-lot-tag.is-process{background:#f3f3f1;color:#444}
@@ -2047,7 +1851,6 @@ body {
 @media(max-width:720px){.k-shop-filter-toggle-row{justify-content:flex-start;margin-top:-1rem}.k-shop-view .k-lot-tags{right:.25rem}}
 
 /* Etiquetas de café más visibles */
-.k-shop-view .k-lot-tag{background:#cfe6c2;color:#15300d}.k-shop-view .k-lot-tag.is-espresso{background:#efc9a8;color:#4a2208}.k-shop-view .k-lot-tag.is-omnitueste{background:#d4d0f4;color:#25205b}.k-shop-view .k-lot-tag.is-process{background:#e5e5e1;color:#222}.k-shop-view .k-lot-sub{min-height:3.75rem}
 
 /* Hero Home: composición industrial compacta */
 .k-home-hero {
@@ -2187,7 +1990,7 @@ body {
 .k-shop-view .k-lot-stage .kiln-bag-wrap{max-height:100%}
 .k-shop-view .k-lot-stage .kiln-bag-svg{max-height:100%;width:auto}
 .k-shop-view .k-lot-body{display:flex;flex-direction:column;gap:.55rem;padding:1rem 0 0!important}
-.k-shop-view .k-lot-meta-line,.k-shop-view .k-lot-sub{margin:0!important;min-height:0!important;color:#888!important;font:500 .66rem/1.45 var(--font-geo)!important;}
+.k-shop-view .k-lot-meta-line{margin:0!important;min-height:0!important;color:#888!important;font:500 .66rem/1.45 var(--font-geo)!important;}
 .k-shop-view .k-lot-title{padding:0;font-size:clamp(1.6rem,2.2vw,2.3rem)!important}
 .k-shop-view .k-lot-price{margin-top:.35rem;padding-top:.75rem;border-top:1px solid #e5e5e5;color:#050505;font:500 1rem/1 var(--font-geo);}
 
@@ -2230,7 +2033,8 @@ body {
 @media(max-width:720px){.kiln-shell .k-home-v2-hero{height:calc(100svh - 4.5rem)}.k-home-v2-grid{width:calc(100% - 1rem);margin:1rem auto 3rem}.k-media-label{font-size:.78rem}}
 
 /* Home v2: movimiento lento sin deformar bordes y cuadrícula a sangre */
-.k-media-link img{inset:0;width:100%;height:100%;filter:grayscale(1) contrast(1.15);transform-origin:center;will-change:transform;animation:kMediaSlow 26s ease-in-out infinite alternate}
+.k-media-link img{inset:0;width:100%;height:100%;filter:grayscale(1) contrast(1.15);transform-origin:center;animation:kMediaSlow 26s ease-in-out infinite alternate}
+@media (hover:none){.k-media-link img{animation:none;transform:scale(1.12)}}
 .k-media-link:hover img,.k-media-link:focus-visible img{filter:grayscale(1) contrast(1.15) blur(10px) brightness(.72)}
 @keyframes kMediaSlow{0%{transform:scale(1.12) translate(0,0)}100%{transform:scale(1.2) translate(-2.5%,1.5%)}}
 .k-home-v2{background:#050505}
@@ -2370,7 +2174,48 @@ body {
 .kiln-shell.is-dark .k-shop-empty h3{color:#fff;font:400 1.1rem/1.3 var(--font-geo)}
 .kiln-shell.is-dark .k-shop-empty .k-btn-primary{border:1px solid #fff;border-radius:0;background:none;color:#fff;font-weight:400;}
 @media(max-width:1120px){.kiln-shell.is-dark .k-shop-view .k-catalog-grid{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:620px){.kiln-shell.is-dark .k-shop-view .k-catalog-grid{grid-template-columns:1fr}}
+/* Móvil 2×2: cards más altas, tipografía legible y scrim fuerte (contraste) */
+@media(max-width:720px){
+  .kiln-shell.is-dark .k-shop-view .k-catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kiln-shell.is-dark .k-shop-view .k-lot-card{aspect-ratio:3/4;min-height:15.5rem}
+  .kiln-shell.is-dark .k-shop-view .k-lot-photo{filter:grayscale(1) contrast(1.12) brightness(.72)}
+  .kiln-shell.is-dark .k-shop-view .k-lot-body{
+    gap:.28rem;
+    padding:2.75rem .85rem .9rem!important;
+    background:linear-gradient(180deg,transparent 0%,rgba(0,0,0,.55) 28%,rgba(0,0,0,.92) 72%,#000 100%)!important;
+  }
+  .kiln-shell.is-dark .k-shop-view .k-lot-headline{display:grid;grid-template-columns:1fr;gap:.2rem;align-items:start}
+  .kiln-shell.is-dark .k-shop-view .k-lot-title{
+    font-size:15px!important;
+    line-height:1.2!important;
+    letter-spacing:-.01em!important;
+    text-wrap:balance;
+  }
+  .kiln-shell.is-dark .k-shop-view .k-lot-price{
+    color:#fff!important;
+    font-size:14px!important;
+    line-height:1.2!important;
+  }
+  .kiln-shell.is-dark .k-shop-view .k-lot-roast{
+    color:#d0d0d0!important;
+    font-size:12px!important;
+    line-height:1.25!important;
+  }
+  .kiln-shell.is-dark .k-shop-view .k-lot-meta-line{
+    color:#c8c8c8!important;
+    font-size:12px!important;
+    line-height:1.3!important;
+  }
+  .kiln-shell.is-dark .k-shop-view .k-lot-chips{top:.65rem;right:.65rem}
+  .kiln-shell.is-dark .k-shop-view .k-lot-chip{
+    padding:.35rem .5rem;
+    border-color:rgba(255,255,255,.75);
+    background:rgba(0,0,0,.55);
+    font-size:10px;
+  }
+  .kiln-shell.is-dark .k-news-view .k-lot-title{font-size:15px!important}
+  .kiln-shell.is-dark .k-shop-view .k-catalog-grid.is-editorial .k-lot-card{aspect-ratio:3/4;min-height:15.5rem}
+}
 @media(hover:none){.kiln-shell.is-dark .k-shop-view .k-lot-view{display:none}}
 
 /* Café oscuro: fotografía de origen en lugar de bolsa */
@@ -2881,14 +2726,13 @@ html,body{margin:0;padding:0;background:#050505}
 .kiln-shell .k-side-nav button{color:#fff}
 .kiln-shell .k-side-nav button:hover,.kiln-shell .k-side-nav button:focus-visible{color:#fff;opacity:.6;outline:none}
 .kiln-shell .k-side-nav button.active{color:#fff;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.3em}
-.k-side-secondary{display:flex;gap:2rem;margin-top:clamp(3.5rem,11vh,6.5rem)}
-.kiln-shell .k-side-secondary button{padding:.3rem 0;border-bottom:1px solid transparent;color:#fff;font:400 11px/1 var(--font-geo);transition:border-color .2s}
-.kiln-shell .k-side-secondary button:hover,.kiln-shell .k-side-secondary button:focus-visible,.kiln-shell .k-side-secondary button[aria-expanded="true"]{border-bottom-color:#fff;outline:none}
+.k-side-secondary{display:flex;flex-wrap:wrap;gap:1.25rem 2rem;margin-top:1.75rem}
+.kiln-shell .k-side-secondary button{padding:.3rem 0;border:0;border-bottom:1px solid transparent;background:none;color:#fff;font:400 11px/1 var(--font-geo);cursor:pointer;transition:border-color .2s}
+.kiln-shell .k-side-secondary button:hover,.kiln-shell .k-side-secondary button:focus-visible,.kiln-shell .k-side-secondary button[aria-expanded="true"],.kiln-shell .k-side-secondary button.active{border-bottom-color:#fff;outline:none}
 
-/* Novedades: misma cuadrícula de Café, 2 por fila para fotos editoriales */
+/* Novedades / Objetos: misma cuadrícula 2 por fila */
 .kiln-shell.is-dark .k-shop-view .k-catalog-grid.is-editorial{grid-template-columns:repeat(2,1fr)}
 .kiln-shell.is-dark .k-news-view .k-lot-title{font-size:clamp(.9rem,1.25vw,1.15rem)!important}
-@media(max-width:720px){.kiln-shell.is-dark .k-shop-view .k-catalog-grid.is-editorial{grid-template-columns:1fr}}
 
 /* Tienda: barra flotante en blanco puro */
 .k-dock .k-dock-bar button{color:#fff}
@@ -3259,12 +3103,19 @@ html,body{margin:0;padding:0;background:#050505}
 /* Café filtrado por productor */
 .k-shop-note{display:flex;align-items:baseline;gap:1.25rem;margin:0;color:var(--soft);font:400 14px/1.4 var(--font-geo)}
 
-/* Menú: cinco grandes, Regalos pequeño, Buscar y Cuenta al final */
-.k-side-minor{display:flex;gap:2rem;margin-top:clamp(2.5rem,7vh,4rem)}
-.kiln-shell .k-side-minor button{padding:.3rem 0;border-bottom:1px solid transparent;color:var(--soft);font:400 15px/1 var(--font-geo);transition:color .2s}
+/* Menú: secundarios en rejilla 2×2; Inicio / Buscar / Cuenta abajo */
+.k-side-minor{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));column-gap:clamp(1.75rem,6vw,3rem);row-gap:1rem;margin-top:clamp(2rem,5vh,3rem);justify-content:start}
+.kiln-shell .k-side-minor button{justify-self:start;padding:.3rem 0;border:0;border-bottom:1px solid transparent;background:none;color:var(--soft);font:400 15px/1 var(--font-geo);text-align:left;cursor:pointer;transition:color .2s,border-color .2s}
 .kiln-shell .k-side-minor button:hover,.kiln-shell .k-side-minor button:focus-visible{color:#fff;outline:none}
 .kiln-shell .k-side-minor button.active{color:#fff;border-bottom-color:#fff}
-.k-side-secondary{margin-top:clamp(2rem,6vh,3.5rem)}
+.k-side-secondary{display:flex;flex-wrap:wrap;gap:1.25rem 2rem;margin-top:1.5rem}
+.kiln-shell .k-side-secondary button.active{border-bottom-color:#fff}
+/* PC: utilidades junto al bloque, no pegadas al borde inferior del panel */
+@media(min-width:721px){
+  .k-side-menu{justify-content:flex-start;padding-bottom:2.75rem}
+  .k-side-minor{margin-top:2.25rem}
+  .k-side-secondary{margin-top:1.35rem;padding-top:1.35rem;border-top:1px solid #1f1f1f}
+}
 
 /* Footer: tres columnas + carta de temporada; "kiln" a todo el ancho */
 .k-footer-v2-top{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(16rem,1.4fr);gap:2.5rem}
@@ -3322,10 +3173,28 @@ html,body{margin:0;padding:0;background:#050505}
 .k-footer-v2-word .k-wordmark{font-size:44px;line-height:.8;letter-spacing:.01em;transform:translateY(-.12em)}
 .k-footer-v2-bottom{margin-top:clamp(2.5rem,4vw,3.5rem);padding-top:1rem}
 @media(max-width:900px){
-  .k-footer-v2-top{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .k-footer-v2-top{grid-template-columns:repeat(3,minmax(0,1fr));gap:1.75rem 1.25rem}
   .k-footer-v2-word,.k-newsletter{grid-column:1/-1}
 }
-@media(max-width:560px){.k-footer-v2-top{grid-template-columns:1fr 1fr}}
+/* Móvil: más bajo — sin wordmark duplicado, 3 cols, newsletter pegado */
+@media(max-width:720px){
+  .k-footer.k-footer-v2{padding:1.35rem 1.15rem .85rem}
+  .k-footer-v2-word{display:none}
+  .k-footer-v2-top{grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem .65rem}
+  .k-newsletter{grid-column:1/-1;gap:.35rem;margin-top:.15rem;padding-top:.85rem;border-top:1px solid #1f1f1f}
+  .k-footer-v2-col{gap:.4rem}
+  .k-footer-v2-col>span{margin-bottom:0;font-size:10px}
+  .kiln-shell .k-footer-v2-col button{font-size:11px;line-height:1.1}
+  .k-newsletter label{font-size:10px}
+  .k-newsletter-row{gap:.65rem}
+  .kiln-shell .k-newsletter input{height:1.65rem;font-size:12px}
+  .k-newsletter-done{font-size:13px;line-height:1.3}
+  .k-footer-v2-bottom{margin-top:.85rem;padding-top:.65rem;font-size:10px}
+}
+@media(max-width:400px){
+  .kiln-shell .k-footer-v2-col button{font-size:10px}
+  .kiln-shell .k-newsletter-row .k-text-link{font-size:11px}
+}
 
 /* ==========================================================================
    Cesta: producto clicable y desplegable propio
