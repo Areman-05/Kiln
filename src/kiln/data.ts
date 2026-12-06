@@ -699,100 +699,23 @@ const EXTRA_LOTS: CoffeeLot[] = EXTRA_LOT_SEEDS.map(
 
 export const COFFEE_LOTS: CoffeeLot[] = [...CORE_LOTS, ...EXTRA_LOTS]
 
-export const SUBSCRIPTION_PLANS = [
-  {
-    id: "origen",
-    name: "Despacho de Origen",
-    tag: "Más elegido",
-    tone: "ivory" as const,
-    basePrice250: 17.5,
-    cadenceNote: "Ahorra un 12% frente a compra suelta + envío sin coste a partir de 2 bolsas",
-    summary:
-      "Recibe en cada envío los lotes estacionales recién llegados de Etiopía, Kenia, Colombia y Perú, seleccionados por nuestro jefe de tueste cada martes.",
-    includes: [
-      "Rotación de micro-lotes con puntuación SCA 88 – 90+",
-      "Ficha técnica impresa con curva de tueste y receta V60 / Espresso",
-      "Acceso anticipado 48h antes a lotes limitados",
-      "Pausa, salta un envío o cambia molienda en un clic sin permanencia",
-    ],
-  },
-  {
-    id: "casa",
-    name: "Ritual Diario",
-    tag: "Espresso & Leche",
-    tone: "smoke" as const,
-    basePrice250: 13.5,
-    cadenceNote: "Ideal para máquinas espresso domésticas, superautomáticas e italiana",
-    summary:
-      "Perfiles redondos, dulces y achocolatados con acidez sedosa. Consistencia absoluta taza tras taza sin necesidad de recalibrar tu molino cada semana.",
-    includes: [
-      "Ensamblaje Casa y lotes lavados de Guatemala y Brasil",
-      "Tueste calibrado para solubilidad fácil en espresso y moka",
-      "Descuento del 15% adicional en formatos de 500 g y 1 kg",
-      "Muestra gratuita de 60 g de un lote de temporada cada mes",
-    ],
-  },
-  {
-    id: "archivo",
-    name: "Archivo & Competición",
-    tag: "Cupo limitado (80 plazas)",
-    tone: "noir" as const,
-    basePrice250: 39.0,
-    cadenceNote: "Variedades exóticas: Geisha, Eugenioides, Chiroso y Sidra",
-    summary:
-      "Nuestra suscripción de coleccionista: lotes de menos de 90 kg anuales procedentes de Boquete, Volcán y subastas privadas que rara vez llegan a la tienda general.",
-    includes: [
-      "1 o 2 bolsas de lotes Reserva (SCA 91 – 93 puntos)",
-      "Sobre de minerales Third Wave Water incluido para calibrar tu agua",
-      "Invitación trimestral a la cata privada en nuestro estudio",
-      "Envío urgente 24h incluido en cada entrega",
-    ],
-  },
-]
+/* Pools de foto separados: Café (LOT) ≠ Novedades (NEWS) ≠ Origen (PRODUCER). Sin solapes. */
+const u = (id: string, w = 1200) =>
+  `https://images.unsplash.com/${id}?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=${w}`
 
-export const CAFE_MENU = [
-  {
-    category: "Barra de Filtro (Hand Brew · Hario V60 / Origami)",
-    items: [
-      { name: "Lote del Día — Halo Hartume (Etiopía Lavado)", detail: "Bergamota, melocotón blanco, jazmín · Servido en jarra de vidrio soplado", price: "4,50 €" },
-      { name: "Lote Micro — Karinga AB (Kenia SL28/SL34)", detail: "Grosella negra, pomelo rosa · Extracción a 94 °C", price: "5,20 €" },
-      { name: "Reserva de Archivo — Hacienda La Esmeralda Geisha", detail: "Boquete, Panamá · Molido al momento en Weber EG-1", price: "9,50 €" },
-      { name: "Vuelo Sensorial (Tasting Flight)", detail: "Espresso + Cappuccino + Filtro V60 del mismo origen en paralelo", price: "8,50 €" },
-    ],
-  },
-  {
-    category: "Barra Espresso (La Marzocco KB90 · Leche Fresca de Pastoreo Caldes)",
-    items: [
-      { name: "Espresso Doble (18,5 g → 40 g)", detail: "Ensamblaje Casa o Lote Invitado de Huila", price: "2,80 €" },
-      { name: "Cortado / Macchiato", detail: "Doble ristretto con microespuma sedosa a 60 °C", price: "3,10 €" },
-      { name: "Flat White / Cappuccino", detail: "Leche fresca ecológica de granja catalana o avena barista sin cargo extra", price: "3,60 €" },
-      { name: "Cold Brew 18 Horas (Grifo Nitrógeno)", detail: "Infusión lenta en frío de Finca Mileydi Perú", price: "4,20 €" },
-    ],
-  },
-  {
-    category: "Obrador Matinal (Horneado cada mañana a las 07:00h)",
-    items: [
-      { name: "Bollo Escandinavo de Cardamomo Recién Molido", detail: "Masa madre dulce con mantequilla avellana y semillas de cardamomo verde", price: "3,90 €" },
-      { name: "Tostada de Hogaza Espelta & Mantequilla Ahumada", detail: "Pan de Pa de Kilo con flor de sal del Delta del Ebro", price: "4,40 €" },
-      { name: "Bizcocho de Aceite de Oliva Arbequina & Limón", detail: "Húmedo, con glaseado ligero de bergamota", price: "4,10 €" },
-      { name: "Tarta Vasca Cremosa al Cascara de Café", detail: "Horneada a alta temperatura con infusión de cereza de café", price: "5,80 €" },
-    ],
-  },
-]
-
-/* Fotografía de origen para el catálogo: dos imágenes por país, alternadas por lote */
+/* Reserva por país solo si falta LOT_PHOTOS (no se usa en Novedades ni fichas de Origen) */
 export const ORIGIN_PHOTOS: Record<CoffeeLot["country"], [string, string]> = {
-  "Etiopía": ["https://images.unsplash.com/photo-1662186567737-b2ddea11e547?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1658823235938-c424fa0875d6?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Kenia": ["https://images.unsplash.com/photo-1597816792530-f6d57bd2bf9e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1676921820173-33e5e4d20aee?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Colombia": ["https://images.unsplash.com/photo-1789009413779-99c4a0ddaedf?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1778188985186-25a9d5f7d2b8?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Panamá": ["https://images.unsplash.com/photo-1768875857393-6a7972b532f6?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1764620967387-7412a794202d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Ruanda": ["https://images.unsplash.com/photo-1647891684895-15c5b831fde1?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1779900275257-aaadab6d9285?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Guatemala": ["https://images.unsplash.com/photo-1528543010705-e7e75169b717?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1606503809729-40646b716a36?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Perú": ["https://images.unsplash.com/photo-1717813864181-6d879c978f2d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1568507790497-847e2dbaccc8?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
-  "Brasil": ["https://images.unsplash.com/photo-1762686852371-763b689910b2?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200", "https://images.unsplash.com/photo-1646753555452-cf31c0f86159?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200"],
+  Etiopía: [u("photo-1464226184884-fa280b87c399"), u("photo-1416879595882-3373a0480b5b")],
+  Kenia: [u("photo-1470071459604-3b5ec3a7fe05"), u("photo-1426604966848-d7adac402bff")],
+  Colombia: [u("photo-1506905925346-21bda4d32df4"), u("photo-1441974231531-c6227db76b6e")],
+  Panamá: [u("photo-1472214103451-9374bd1c798e"), u("photo-1469474968028-56623f02e42e")],
+  Ruanda: [u("photo-1501854140801-50d01698950b"), u("photo-1447752875215-b2761acb3c5d")],
+  Guatemala: [u("photo-1682687220063-4742bd7fd538"), u("photo-1475924156734-496f6cac6ec1")],
+  Perú: [u("photo-1532274402911-5a369e4c4bb5"), u("photo-1506744038136-46273834b3fb")],
+  Brasil: [u("photo-1511593358241-7eea1f3c84e5"), u("photo-1500530855697-b586d89ba3ee")],
 }
 
-/* Portada única por café; ORIGIN_PHOTOS queda como reserva para lotes nuevos */
+/* Portada del catálogo Café: una URL por lote, sin repetir en Novedades ni Origen */
 const LOT_PHOTOS: Record<string, string> = {
   "halo-hartume": "https://images.unsplash.com/photo-1662186567737-b2ddea11e547?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200",
   "guji-uraga": "https://images.unsplash.com/photo-1658823235938-c424fa0875d6?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200",
@@ -831,8 +754,32 @@ const LOT_PHOTOS: Record<string, string> = {
   "pack-cata-estacional": "https://images.unsplash.com/photo-1677125671399-65852c6dfb05?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1200",
 }
 
-export const lotPhoto = (lot: CoffeeLot) =>
-  LOT_PHOTOS[lot.id] ?? ORIGIN_PHOTOS[lot.country][Number.parseInt(lot.no, 10) % 2]
+/* Novedades: paisajes de origen (mismo estilo que Café), URLs propias y verificadas */
+const NEWS_PHOTOS: Record<string, string> = {
+  "halo-hartume": u("photo-1454496522488-7a8e488e8606"),
+  "gitesi-bourbon": u("photo-1464822759023-fed622ff2c3b"),
+  "santa-irene-maragogipe": u("photo-1519681393784-d120267933ba"),
+  "sidama-bensa": u("photo-1500534314209-a25ddb2bd429"),
+  "limu-gera": u("photo-1440342359743-84fcb8c21f21"),
+  "kirinyaga-kii": u("photo-1501785888041-af3ef285b470"),
+}
+
+/* Origen: paisajes de altiplano/montaña (mismo tipo visual que Café; no solapa LOT/NEWS) */
+const PRODUCER_PHOTOS: Record<string, string> = {
+  "halo-hartume": u("photo-1506905925346-21bda4d32df4"),
+  "cooperativa-gitwe": u("photo-1470071459604-3b5ec3a7fe05"),
+  "hacienda-la-esmeralda": u("photo-1469474968028-56623f02e42e"),
+  "finca-los-nogales": u("photo-1501854140801-50d01698950b"),
+  "estacion-gitesi": u("photo-1447752875215-b2761acb3c5d"),
+  "finca-santa-irene": u("photo-1426604966848-d7adac402bff"),
+}
+
+export type LotPhotoContext = "shop" | "news"
+
+export const lotPhoto = (lot: CoffeeLot, context: LotPhotoContext = "shop") => {
+  if (context === "news" && NEWS_PHOTOS[lot.id]) return NEWS_PHOTOS[lot.id]
+  return LOT_PHOTOS[lot.id] ?? ORIGIN_PHOTOS[lot.country][Number.parseInt(lot.no, 10) % 2]
+}
 
 /* ==========================================================================
    ORIGEN: personas y fincas detrás de cada café (enlazadas a COFFEE_LOTS)
@@ -858,7 +805,7 @@ export const PRODUCERS: Producer[] = [
     altitude: "2.150 – 2.280 m",
     since: 2019,
     text: "Doscientas cuarenta familias entregan su cereza a la estación de lavado de Halo Hartume. Fermentan con agua de manantial y secan en camas elevadas unas tres semanas. Fue el primer café que compramos (2019) y cada temporada volvemos a la misma mesa de cata: si el lote no está limpio y floral, esperamos al siguiente.",
-    photo: ORIGIN_PHOTOS["Etiopía"][1],
+    photo: PRODUCER_PHOTOS["halo-hartume"],
     lotIds: ["halo-hartume"],
   },
   {
@@ -869,7 +816,7 @@ export const PRODUCERS: Producer[] = [
     altitude: "1.850 – 1.950 m",
     since: 2020,
     text: "Cuatrocientos ochenta socios con parcelas de menos de una hectárea. Separan por calidad en mesa y pagan prima por cada AB. Compramos el mismo perfil cada diciembre desde 2020: relación estable, precio acordado antes de la cosecha y envío cuando el café ya está seco y estable.",
-    photo: ORIGIN_PHOTOS["Kenia"][1],
+    photo: PRODUCER_PHOTOS["cooperativa-gitwe"],
     lotIds: ["karinga-ab"],
   },
   {
@@ -880,7 +827,7 @@ export const PRODUCERS: Producer[] = [
     altitude: "1.780 m",
     since: 2021,
     text: "La familia Peterson cultiva Geisha en las laderas del Volcán Barú desde hace tres generaciones. Cada parcela se cosecha y procesa por separado. Desde 2021 reservamos un lote pequeño de Cañas Verdes: volumen limitado, trazabilidad parcela a parcela y un precio que refleja el trabajo de selección, no solo el nombre Geisha.",
-    photo: ORIGIN_PHOTOS["Panamá"][1],
+    photo: PRODUCER_PHOTOS["hacienda-la-esmeralda"],
     lotIds: ["la-esmeralda-geisha"],
   },
   {
@@ -891,7 +838,7 @@ export const PRODUCERS: Producer[] = [
     altitude: "1.820 m",
     since: 2022,
     text: "Óscar Hernández trabaja cuatro hectáreas de Bourbon Rosado con su hija en Bruselas, Pitalito. Recogen solo cereza madura en cinco pasadas. Desde 2022 pagamos su precio antes de catar el lote final: así pueden planificar la cosecha sin depender de una oferta de último minuto.",
-    photo: ORIGIN_PHOTOS["Colombia"][1],
+    photo: PRODUCER_PHOTOS["finca-los-nogales"],
     lotIds: ["los-nogales-bourbon"],
   },
   {
@@ -902,7 +849,7 @@ export const PRODUCERS: Producer[] = [
     altitude: "1.800 m",
     since: 2023,
     text: "Alexis y Aime Gahizi dirigen la estación junto al lago Kivu. Pagan la cereza el mismo día y comparten el registro de cada entrega. Compramos con ellos desde 2023: lavado preciso, secado controlado y el perfil más limpio de nuestra carta cuando la temporada lo permite.",
-    photo: ORIGIN_PHOTOS["Ruanda"][1],
+    photo: PRODUCER_PHOTOS["estacion-gitesi"],
     lotIds: ["gitesi-bourbon"],
   },
   {
@@ -913,7 +860,7 @@ export const PRODUCERS: Producer[] = [
     altitude: "1.750 – 1.880 m",
     since: 2024,
     text: "La familia Mérida cultiva Maragogipe a la sombra de ingas en Huehuetenango. Secan al sol en patios de ladrillo y reposan el café unos dos meses antes de exportar. Es nuestra relación más reciente (2024): primera visita, primer contrato y el compromiso de volver si la taza se mantiene.",
-    photo: ORIGIN_PHOTOS["Guatemala"][1],
+    photo: PRODUCER_PHOTOS["finca-santa-irene"],
     lotIds: ["santa-irene-maragogipe"],
   },
 ]
