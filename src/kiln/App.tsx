@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { KilnWordmark } from "./Brand"
 import {
@@ -14,22 +14,21 @@ import {
   type CoffeeLot,
   type GrindOption,
 } from "./data"
-import {
-  SensoryRadar,
-  formatEur,
-  type ActiveSubscription,
-  type CartItem,
-  type SubTab,
-  type ViewName,
-} from "./Components"
+import { formatEur, type ActiveSubscription, type CartItem, type SubTab, type ViewName } from "./Components"
 import { HomeView, NewArrivalsView, ProductDetailView, ShopView } from "./Views"
-import { OriginView } from "./Origin"
-import { ObjectDetailView, ObjectsView } from "./Objects"
-import { ContactView, FaqView, HistoryView, ReturnsView, ShippingView, VisitView, WholesaleView } from "./Pages"
-import { SubscriptionsView } from "./Subscriptions"
-import { PrepareView, type MethodId } from "./Brew"
 import {
-  AccountView,
+  CartDrawer,
+  CheckoutView,
+  DEMO_ACCOUNT,
+  loadAccounts,
+  loadSessionEmail,
+  persistAccounts,
+  persistSessionEmail,
+  upsertAccountCard,
+  type Account,
+  type DeliveryMethod,
+} from "./Checkout"
+import {
   EMPTY_MY_COFFEES,
   demoSubscription,
   loadMyCoffees,
@@ -45,18 +44,22 @@ import {
   type MyCoffees,
   type Order,
   type Rating,
-} from "./Account"
-import {
-  CartDrawer,
-  CheckoutView,
-  DEMO_ACCOUNT,
-  SESSION_KEY,
-  loadAccounts,
-  persistAccounts,
-  upsertAccountCard,
-  type Account,
-  type DeliveryMethod,
-} from "./Checkout"
+} from "./accountStore"
+import type { MethodId } from "./Brew"
+
+const OriginView = lazy(() => import("./Origin").then((m) => ({ default: m.OriginView })))
+const ObjectsView = lazy(() => import("./Objects").then((m) => ({ default: m.ObjectsView })))
+const ObjectDetailView = lazy(() => import("./Objects").then((m) => ({ default: m.ObjectDetailView })))
+const SubscriptionsView = lazy(() => import("./Subscriptions").then((m) => ({ default: m.SubscriptionsView })))
+const PrepareView = lazy(() => import("./Brew").then((m) => ({ default: m.PrepareView })))
+const AccountView = lazy(() => import("./Account").then((m) => ({ default: m.AccountView })))
+const HistoryView = lazy(() => import("./Pages").then((m) => ({ default: m.HistoryView })))
+const VisitView = lazy(() => import("./Pages").then((m) => ({ default: m.VisitView })))
+const WholesaleView = lazy(() => import("./Pages").then((m) => ({ default: m.WholesaleView })))
+const ShippingView = lazy(() => import("./Pages").then((m) => ({ default: m.ShippingView })))
+const ReturnsView = lazy(() => import("./Pages").then((m) => ({ default: m.ReturnsView })))
+const FaqView = lazy(() => import("./Pages").then((m) => ({ default: m.FaqView })))
+const ContactView = lazy(() => import("./Pages").then((m) => ({ default: m.ContactView })))
 
 type ViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => { finished: Promise<void>; ready: Promise<void> }
@@ -139,18 +142,12 @@ export default function KilnApp() {
   const [cartOpen, setCartOpen] = useState<boolean>(false)
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>("shipping")
 
-  // Cuentas en el navegador. La sesión no se recuerda: cada visita empieza en Entrar.
+  // Cuentas en localStorage; sesión de pestaña en sessionStorage (aguanta F5, cae al cerrar).
   const [accounts, setAccounts] = useState<Account[]>(() => loadAccounts())
-  const [sessionEmail, setSessionEmail] = useState<string | null>(null)
+  const [sessionEmail, setSessionEmail] = useState<string | null>(() => loadSessionEmail())
   const session = accounts.find((a) => a.email === sessionEmail) ?? null
   useEffect(() => persistAccounts(accounts), [accounts])
-  useEffect(() => {
-    try {
-      window.localStorage.removeItem(SESSION_KEY)
-    } catch {
-      /* almacenamiento no disponible */
-    }
-  }, [])
+  useEffect(() => persistSessionEmail(sessionEmail), [sessionEmail])
 
   // Pedidos y valoraciones por cuenta (simulados en el navegador)
   const [orders, setOrders] = useState<Record<string, Order[]>>(() => loadOrders())
@@ -198,10 +195,6 @@ export default function KilnApp() {
   // Alguna suscripción que aún cubre el periodo → 12 % en tienda
   const isMember = mySubscriptions.some((s) => subStillCovers(s))
 
-  // Comparador de Lotes (máx 3)
-  const [comparedIds, setComparedIds] = useState<string[]>([])
-  const [compareModalOpen, setCompareModalOpen] = useState<boolean>(false)
-
   // Buscador rápido (Cmd+K) y Asistente Sensorial
   const [searchModalOpen, setSearchModalOpen] = useState<boolean>(false)
   const [quickQuery, setQuickQuery] = useState<string>("")
@@ -214,16 +207,8 @@ export default function KilnApp() {
   // Toast con opción Deshacer (Heurística de Nielsen #3)
   const [toast, setToast] = useState<{ message: string; undo?: () => void; leaving?: boolean } | null>(null)
   const toastTimers = useRef<number[]>([])
-  const [scrolled, setScrolled] = useState<boolean>(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
-  const shellRef = useRef<HTMLDivElement>(null)
-  const overlayOpen = cartOpen || searchModalOpen || matcherOpen || compareModalOpen || mobileMenuOpen
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 18)
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => window.removeEventListener("scroll", onScroll)
-  }, [])
+  const overlayOpen = cartOpen || searchModalOpen || matcherOpen || mobileMenuOpen
 
   useEffect(() => {
     if (!overlayOpen) return
@@ -232,7 +217,7 @@ export default function KilnApp() {
     return () => {
       document.body.style.overflow = previous
     }
-  }, [cartOpen, searchModalOpen, matcherOpen, compareModalOpen, mobileMenuOpen])
+  }, [overlayOpen])
 
   useEffect(() => {
     if (!searchModalOpen) return
@@ -246,36 +231,6 @@ export default function KilnApp() {
     if (view === "product") window.scrollTo({ top: 0, behavior: "instant" })
   }, [view, selectedLot.id])
 
-  // Las imágenes que aún cargan aparecen con un fundido sobre su fondo gris
-  // (su espacio ya está reservado por el contenedor, sin saltos).
-  useEffect(() => {
-    const root = shellRef.current
-    if (!root || prefersReducedMotion()) return
-    const prepare = (img: HTMLImageElement) => {
-      // Ya cargada (o con dimensiones desde la caché): se muestra tal cual
-      if (img.dataset.kFade || img.complete || img.naturalWidth > 0) return
-      img.dataset.kFade = "1"
-      img.style.opacity = "0"
-      const reveal = () => {
-        img.style.opacity = ""
-        img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: "cubic-bezier(.16,1,.3,1)" })
-      }
-      img.addEventListener("load", reveal, { once: true })
-      img.addEventListener("error", () => (img.style.opacity = ""), { once: true })
-    }
-    root.querySelectorAll("img").forEach(prepare)
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        record.addedNodes.forEach((node) => {
-          if (node instanceof HTMLImageElement) prepare(node)
-          else if (node instanceof HTMLElement) node.querySelectorAll("img").forEach(prepare)
-        })
-      }
-    })
-    observer.observe(root, { childList: true, subtree: true })
-    return () => observer.disconnect()
-  }, [])
-
   // Atajo de teclado Cmd+K / Ctrl+K y Escape (Heurística de Nielsen #7)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -286,7 +241,6 @@ export default function KilnApp() {
       } else if (e.key === "Escape") {
         setSearchModalOpen(false)
         setMatcherOpen(false)
-        setCompareModalOpen(false)
         setCartOpen(false)
         setMobileMenuOpen(false)
       }
@@ -436,7 +390,7 @@ export default function KilnApp() {
               no: "OBJ",
               size: "250g",
               grind: "En grano",
-              purchaseMode: " puntual",
+              purchaseMode: "puntual",
               unitPrice: obj.price,
               qty: 1,
               image: obj.photos[0],
@@ -514,7 +468,7 @@ export default function KilnApp() {
     size: BagSizeOption,
     grind: GrindOption,
     qty = 1,
-    purchaseMode: " puntual" | "suscripcion" = " puntual",
+    purchaseMode: "puntual" | "suscripcion" = "puntual",
     cadenceWeeks?: number,
     options?: { silent?: boolean }
   ) => {
@@ -551,17 +505,6 @@ export default function KilnApp() {
     if (options?.silent) return
     showToast(`Añadido: ${qty} × ${lot.name} (${size}, ${grind})`, () => {
       setCart(prevSnapshot)
-    })
-  }
-
-  const handleToggleCompare = (lotId: string) => {
-    setComparedIds((prev) => {
-      if (prev.includes(lotId)) return prev.filter((id) => id !== lotId)
-      if (prev.length >= 3) {
-        showToast("Puedes comparar hasta 3 lotes simultáneamente.")
-        return prev
-      }
-      return [...prev, lotId]
     })
   }
 
@@ -632,11 +575,6 @@ export default function KilnApp() {
     }))
   }
 
-  const comparedLots = useMemo(
-    () => COFFEE_LOTS.filter((l) => comparedIds.includes(l.id)),
-    [comparedIds]
-  )
-
   const quickSearchResults = useMemo(() => {
     const normalize = (value: string) =>
       value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -651,48 +589,11 @@ export default function KilnApp() {
       .slice(0, 10)
   }, [quickQuery])
 
-  const viewLabels: Record<ViewName, string> = {
-    home: "Inicio",
-    shop: "Tienda de Café",
-    product: selectedLot.name,
-    subscriptions: "Suscripciones (Personal, Regalo y Oficinas)",
-    studio: "Historia",
-    visit: "Visítanos",
-    wholesale: "Profesionales",
-    shipping: "Envíos",
-    returns: "Devoluciones",
-    faq: "Preguntas frecuentes",
-    contact: "Contacto",
-    brew: "Preparar",
-    account: "Cuenta",
-    checkout: "Pedido",
-    news: "Novedades",
-    origin: "Origen",
-    objects: "Objetos",
-    object: selectedObject.name,
-  }
-
   return (
     <div
-      ref={shellRef}
       className={`kiln-shell ${mobileMenuOpen ? "is-menu-open" : ""} ${["shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account", "studio", "visit", "wholesale", "shipping", "returns", "faq", "contact"].includes(view) ? "is-dark" : ""} ${supportsViewTransitions() ? "" : "no-vt"}`}
     >
-      {/* 1. BARRA SUPERIOR DE ESTADO DE TUESTE EN VIVO (Heurística #1) */}
-      <div className="k-roast-bar">
-        <div className="k-roast-bar-left">
-          <span>
-            <span className="k-pulse-dot" />
-            Tueste en curso: Loring S15 Falcon · lote 26-042 (Gedeb, Etiopía)
-          </span>
-        </div>
-        <div className="k-roast-bar-right">
-          <span>Envío 24–48 h gratis desde {formatEur(freeShippingThreshold)}</span>
-          <span>·</span>
-          <span>EUR (€) · ES</span>
-        </div>
-      </div>
-
-      {/* 2. NAVBAR: Menú — Marca — Cesta */}
+      {/* 1. NAVBAR: Menú — Marca — Cesta */}
       <header className={`k-topnav ${view === "home" ? "is-overlay" : ""}`}>
         <button
           type="button"
@@ -777,59 +678,54 @@ export default function KilnApp() {
             </button>
           ))}
         </nav>
-        <div className="k-side-minor">
-          <button
-            type="button"
-            className={view === "subscriptions" && subTab === "gift" ? "active" : ""}
-            aria-current={view === "subscriptions" && subTab === "gift" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setSearchModalOpen(false)
-              if (view !== "subscriptions") setSubsReturnTo(view)
-              setSubTab("gift")
-              navigateWithTransition("subscriptions")
-            }}
-          >
-            Regalos
-          </button>
-          <button
-            type="button"
-            className={view === "brew" ? "active" : ""}
-            aria-current={view === "brew" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setSearchModalOpen(false)
-              navigateWithTransition("brew")
-            }}
-          >
-            Preparar
-          </button>
-          <button
-            type="button"
-            className={view === "visit" ? "active" : ""}
-            aria-current={view === "visit" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setSearchModalOpen(false)
-              navigateWithTransition("visit")
-            }}
-          >
-            Visítanos
-          </button>
-          <button
-            type="button"
-            className={view === "wholesale" ? "active" : ""}
-            aria-current={view === "wholesale" ? "page" : undefined}
-            tabIndex={mobileMenuOpen ? 0 : -1}
-            onClick={() => {
-              setSearchModalOpen(false)
-              navigateWithTransition("wholesale")
-            }}
-          >
-            Profesionales
-          </button>
-        </div>
+        <nav className="k-side-minor" aria-label="Más secciones">
+          {(
+            [
+              [
+                "gifts",
+                "Regalos",
+                view === "subscriptions" && subTab === "gift",
+                () => {
+                  if (view !== "subscriptions") setSubsReturnTo(view)
+                  setSubTab("gift")
+                  navigateWithTransition("subscriptions")
+                },
+              ],
+              ["brew", "Preparar", view === "brew", () => navigateWithTransition("brew")],
+              ["visit", "Visítanos", view === "visit", () => navigateWithTransition("visit")],
+              ["wholesale", "Profesionales", view === "wholesale", () => navigateWithTransition("wholesale")],
+            ] as [string, string, boolean, () => void][]
+          ).map(([id, label, active, go]) => (
+            <button
+              key={id}
+              type="button"
+              className={active ? "active" : ""}
+              aria-current={active ? "page" : undefined}
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onClick={() => {
+                setMobileMenuOpen(false)
+                setSearchModalOpen(false)
+                go()
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
         <div className="k-side-secondary">
+          <button
+            type="button"
+            className={view === "home" ? "active" : ""}
+            aria-current={view === "home" ? "page" : undefined}
+            tabIndex={mobileMenuOpen ? 0 : -1}
+            onClick={() => {
+              setMobileMenuOpen(false)
+              setSearchModalOpen(false)
+              navigateWithTransition("home")
+            }}
+          >
+            Inicio
+          </button>
           <button
             type="button"
             tabIndex={mobileMenuOpen ? 0 : -1}
@@ -840,9 +736,11 @@ export default function KilnApp() {
           </button>
           <button
             type="button"
-            tabIndex={mobileMenuOpen ? 0 : -1}
+            className={view === "account" ? "active" : ""}
             aria-current={view === "account" ? "page" : undefined}
+            tabIndex={mobileMenuOpen ? 0 : -1}
             onClick={() => {
+              setMobileMenuOpen(false)
               setSearchModalOpen(false)
               setAccountEntryTab("orders")
               navigateWithTransition("account")
@@ -907,23 +805,9 @@ export default function KilnApp() {
         )}
       </aside>
 
-      {/* 3. BARRA DE RASTRO (BREADCRUMBS) EN VISTAS INTERNAS */}
-      {!["home", "shop", "news", "product", "checkout", "origin", "objects", "object", "subscriptions", "brew", "account", "studio", "visit", "wholesale", "shipping", "returns", "faq", "contact"].includes(view) && (
-        <div className="k-breadcrumb-bar">
-          <div className="k-container">
-            <div className="k-breadcrumbs">
-              <button type="button" onClick={() => navigateTo("home")}>
-                Kiln
-              </button>
-              <span>/</span>
-              <span className="current">{viewLabels[view]}</span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 4. CONTENIDO PRINCIPAL DE CADA VISTA */}
+      {/* 3. CONTENIDO PRINCIPAL DE CADA VISTA */}
       <main key={view} className="k-main">
+        <Suspense fallback={<div className="k-view-fallback" aria-hidden="true" />}>
         {view === "home" && (
           <HomeView
             onNavigate={(target) => navigateWithTransition(target)}
@@ -942,10 +826,6 @@ export default function KilnApp() {
             picks={shopPicks}
             onClearPicks={() => setShopPicks(null)}
             onSelectLot={openLotDetail}
-            onQuickAdd={(l, s, g) => handleAddToCart(l, s, g, 1, " puntual")}
-            comparedIds={comparedIds}
-            onToggleCompare={handleToggleCompare}
-            onOpenMatcher={() => setMatcherOpen(true)}
           />
         )}
 
@@ -958,7 +838,7 @@ export default function KilnApp() {
             key={selectedLot.id}
             lot={selectedLot}
             onBack={() => navigateTo(lotOrigin)}
-            onAddToCart={(l, s, g) => handleAddToCart(l, s, g, 1, " puntual", undefined, { silent: true })}
+            onAddToCart={(l, s, g) => handleAddToCart(l, s, g, 1, "puntual", undefined, { silent: true })}
             onSelectLot={openLotDetail}
             isMember={isMember}
             onMeetProducer={meetProducer}
@@ -1033,7 +913,7 @@ export default function KilnApp() {
                   no: "GIFT",
                   size: "250g",
                   grind: "En grano",
-                  purchaseMode: " puntual",
+                  purchaseMode: "puntual",
                   unitPrice: gift.price,
                   qty: 1,
                 },
@@ -1184,7 +1064,7 @@ export default function KilnApp() {
           <FaqView
             onNavigate={navigateWithTransition}
             onOpenGifts={() => {
-              if (view !== "subscriptions") setSubsReturnTo(view)
+              setSubsReturnTo("faq")
               setSubTab("gift")
               navigateWithTransition("subscriptions")
             }}
@@ -1236,91 +1116,10 @@ export default function KilnApp() {
             isMember={isMember}
           />
         )}
+        </Suspense>
       </main>
 
-      {/* 5. DOCK FLOTANTE DE COMPARACIÓN DE LOTES */}
-      {comparedLots.length > 0 && (
-        <div className="k-compare-dock">
-          <span className="font-mono" style={{ fontSize: "0.74rem" }}>
-            Comparador sensorial ({comparedLots.length}/3):{" "}
-            {comparedLots.map((c) => c.name).join(" vs. ")}
-          </span>
-          <div style={{ display: "flex", gap: "0.6rem" }}>
-            <button
-              type="button"
-              className="k-btn-light"
-              style={{ padding: "0.45rem 0.9rem", fontSize: "0.72rem" }}
-              onClick={() => setCompareModalOpen(true)}
-            >
-              Ver Tabla Comparativa
-            </button>
-            <button
-              type="button"
-              className="k-btn-outline-light"
-              style={{ padding: "0.45rem 0.75rem", fontSize: "0.72rem" }}
-              onClick={() => setComparedIds([])}
-            >
-              Limpiar
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 6. MODAL COMPARADOR DE LOTES LADO A LADO */}
-      <div
-        className={`k-backdrop ${compareModalOpen ? "open" : ""}`}
-        onClick={() => setCompareModalOpen(false)}
-      />
-      <div className={`k-modal-center ${compareModalOpen ? "open" : ""}`} role="dialog" aria-label="Comparador de lotes">
-        <div style={{ padding: "2rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-            <div>
-              <span className="k-eyebrow">Análisis comparativo</span>
-              <h3 className="k-title-md">Comparativa Técnica de Lotes</h3>
-            </div>
-            <button type="button" className="k-btn-secondary" style={{ padding: "0.45rem 0.9rem" }} onClick={() => setCompareModalOpen(false)}>
-              Cerrar
-            </button>
-          </div>
-
-          {comparedLots.length >= 2 && (
-            <div style={{ marginBottom: "1.5rem", background: "var(--bg-primary)", padding: "1rem", border: "1px solid var(--line-subtle)" }}>
-              <span className="k-eyebrow">Radar sensorial superpuesto ({comparedLots[0].name} vs {comparedLots[1].name})</span>
-              <SensoryRadar sensory={comparedLots[0].sensory} compareSensory={comparedLots[1].sensory} />
-            </div>
-          )}
-
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, comparedLots.length)}, 1fr)`, gap: "1rem" }}>
-            {comparedLots.map((c) => (
-              <div key={c.id} style={{ border: "1px solid var(--line-subtle)", padding: "1.25rem", background: "var(--bg-primary)" }}>
-                <span className="k-eyebrow">Lote {c.no} · SCA {c.score}</span>
-                <h4 className="font-serif" style={{ fontSize: "1.35rem", margin: "0.25rem 0" }}>{c.name}</h4>
-                <p style={{ fontSize: "0.78rem", color: "var(--ink-secondary)", marginBottom: "0.85rem" }}>{c.origin}</p>
-                <div style={{ fontSize: "0.78rem", display: "flex", flexDirection: "column", gap: "0.4rem", marginBottom: "1rem" }}>
-                  <div><strong>Variedad:</strong> {c.variety}</div>
-                  <div><strong>Proceso:</strong> {c.process}</div>
-                  <div><strong>Altitud:</strong> {c.altitude}</div>
-                  <div><strong>Notas:</strong> {c.notes.join(", ")}</div>
-                  <div><strong>Precio 250g:</strong> {formatEur(c.price250)}</div>
-                </div>
-                <button
-                  type="button"
-                  className="k-btn-primary"
-                  style={{ width: "100%", padding: "0.6rem" }}
-                  onClick={() => {
-                    setCompareModalOpen(false)
-                    openLotDetail(c)
-                  }}
-                >
-                  Abrir ficha
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* 8. TEST DE LA HOME: dos preguntas, un café */}
+      {/* 4. TEST DE LA HOME: dos preguntas, un café */}
       <div className={`k-backdrop ${matcherOpen ? "open" : ""}`} onClick={() => setMatcherOpen(false)} />
       <div
         className={`k-modal-center k-matcher ${matcherOpen ? "open" : ""}`}
